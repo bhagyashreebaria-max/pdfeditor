@@ -109,6 +109,26 @@ body {
   border: 1px solid rgba(0, 230, 118, 0.3);
 }
 
+.btn-install {
+  background: linear-gradient(135deg, #0284c7 0%, #6366f1 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: inline-flex;
+  align-items: center;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 5px 12px;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.3);
+  transition: all 0.2s ease;
+}
+
+.btn-install:hover {
+  background: linear-gradient(135deg, #0369a1 0%, #4f46e5 100%);
+  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.5);
+  transform: translateY(-1px);
+}
+
 /* MAIN WORKBENCH LAYOUT */
 .studio-workbench {
   display: grid;

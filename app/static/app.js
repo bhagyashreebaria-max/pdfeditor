@@ -350,3 +350,45 @@ function setBusy(busy) {
   execSpinner.style.display = busy ? "inline-block" : "none";
   btnExecLabel.textContent = busy ? "Executing Stream..." : "Run & Export Document";
 }
+
+// Progressive Web App (PWA) Service Worker Registration
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("/service-worker.js")
+      .then((reg) => console.log("Prism ServiceWorker registered:", reg.scope))
+      .catch((err) => console.warn("Prism ServiceWorker registration failed:", err));
+  });
+}
+
+// 1-Click Desktop / PWA Install Prompt Handler
+let deferredInstallPrompt = null;
+const btnInstallApp = document.getElementById("btn-install-app");
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  if (btnInstallApp) {
+    btnInstallApp.style.display = "inline-flex";
+  }
+});
+
+if (btnInstallApp) {
+  btnInstallApp.addEventListener("click", async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    if (outcome === "accepted") {
+      btnInstallApp.style.display = "none";
+    }
+    deferredInstallPrompt = null;
+  });
+}
+
+window.addEventListener("appinstalled", () => {
+  if (btnInstallApp) {
+    btnInstallApp.style.display = "none";
+  }
+  console.log("Prism Studio installed as standalone desktop application.");
+});
+

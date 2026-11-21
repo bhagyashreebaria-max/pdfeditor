@@ -17,6 +17,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, Response, Uploa
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.engine import (
@@ -44,7 +45,34 @@ except ValueError:
 MAX_INPUT_FILES = 64
 MAX_UPLOAD_BYTES = MAX_FILE_BYTES  # 20 GiB
 
-processing_slots = asyncio.Semaphore(MAX_CONCURRENT_JOBS)
+
+class ProcessingLimiter:
+    """Event-loop safe concurrency limiter."""
+
+    def __init__(self, limit: int):
+        self.limit = limit
+        self._semaphores: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
+
+    async def __aenter__(self):
+        loop = asyncio.get_running_loop()
+        sem = self._semaphores.get(loop)
+        if sem is None:
+            sem = asyncio.Semaphore(self.limit)
+            self._semaphores[loop] = sem
+        await sem.acquire()
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        try:
+            loop = asyncio.get_running_loop()
+            sem = self._semaphores.get(loop)
+            if sem is not None:
+                sem.release()
+        except RuntimeError:
+            pass
+
+
+processing_slots = ProcessingLimiter(MAX_CONCURRENT_JOBS)
 
 configured_origins = os.environ.get("PRISM_ALLOWED_ORIGINS") or os.environ.get("PAPERTRAIL_ALLOWED_ORIGINS")
 ALLOWED_ORIGINS = {
@@ -63,23 +91,13 @@ allowed_hosts = [
     if host.strip()
 ]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
-
-
-@app.middleware("http")
-async def enforce_origin_and_headers(request: Request, call_next):
-    origin = request.headers.get("origin")
-    if origin and ALLOWED_ORIGINS and origin not in ALLOWED_ORIGINS:
-        return JSONResponse(
-            status_code=403,
-            content={"detail": "Request origin is not allowed by engine policy."},
-        )
-    response = await call_next(request)
-    if origin and origin in ALLOWED_ORIGINS:
-        response.headers["Access-Control-Allow-Origin"] = origin
-        response.headers["Access-Control-Allow-Credentials"] = "true"
-        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Request-ID"
-        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    return response
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(ALLOWED_ORIGINS) if ALLOWED_ORIGINS else ["*"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/health")

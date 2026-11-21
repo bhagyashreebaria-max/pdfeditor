@@ -4,8 +4,15 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#0d1117">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="description" content="Prism Document Studio — High-performance, zero-disk, composable PDF manipulation engine.">
-    <title>Prism Document Studio</title>
+    <title>Prism Document Studio & PDF Editor</title>
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" type="image/svg+xml" href="/icon.svg">
+    <link rel="alternate icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/icon-192.png">
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
@@ -22,12 +29,20 @@
           </div>
           <div class="brand-text">
             <span class="brand-name">PRISM</span>
-            <span class="brand-tag">Document Studio</span>
+            <span class="brand-tag">Document Studio & Editor</span>
           </div>
         </div>
 
         <div class="header-status">
-          <span class="badge badge-engine">Go + Python Streaming Engine</span>
+          <button type="button" class="btn btn-sm btn-install" id="btn-install-app" style="display: none;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 5px;">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            Install Desktop App
+          </button>
+          <span class="badge badge-engine">20 GB Streaming Engine</span>
           <span class="badge badge-ready" id="engine-status">Engine Ready</span>
         </div>
       </header>

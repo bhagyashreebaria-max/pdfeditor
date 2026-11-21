@@ -1,0 +1,24 @@
+version: "3.8"
+
+services:
+  prism-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: prism-pdf-studio
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - PRISM_HOST=0.0.0.0
+      - PRISM_PORT=8000
+      - PRISM_WORKER_PORT=8001
+      - PRISM_MAX_CONCURRENT_JOBS=8
+      - PRISM_ALLOWED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
+      - PRISM_ALLOWED_HOSTS=localhost,127.0.0.1,0.0.0.0
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

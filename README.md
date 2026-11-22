@@ -155,6 +155,49 @@ The composable recipe runner: executes an arbitrary sequence of verbs in memory 
 
 ---
 
+## 💰 Monetization & Ads Income Setup
+
+Prism comes with a dedicated, non-intrusive corner ad slot located at the bottom-left of the sidebar. You can generate continuous income via Google AdSense, affiliate partners, or sponsor links.
+
+### How to configure in 1 step:
+Open [`app/static/ads.js`](app/static/ads.js):
+
+#### Option 1: Google AdSense (Direct Bank Payouts)
+1. Sign up at [Google AdSense](https://adsense.google.com/).
+2. In `app/static/ads.js`, set `network: "adsense"` and paste your publisher IDs:
+```javascript
+window.PRISM_AD_CONFIG = {
+  enabled: true,
+  network: "adsense",
+  adsense: {
+    clientId: "ca-pub-XXXXXXXXXXXXXXXX", // Your AdSense Publisher ID
+    slotId: "1234567890",                // Your Ad Unit Slot ID
+  }
+};
+```
+Google AdSense will automatically serve targeted ads in the corner ad unit and deposit earnings into your account.
+
+#### Option 2: Custom Affiliate / Sponsored Link
+Earn affiliate commissions per signup or click (e.g. promoting cloud hosts, VPNs, SaaS tools):
+```javascript
+window.PRISM_AD_CONFIG = {
+  enabled: true,
+  network: "custom",
+  custom: {
+    title: "⚡ Fast Cloud Hosting",
+    description: "Get $100 cloud credits for your projects.",
+    link: "https://your-affiliate-link.com",
+    badge: "Ad",
+    cta: "Claim Deal →"
+  }
+};
+```
+
+#### Option 3: Disable Ads
+Set `enabled: false` in `app/static/ads.js` if you want a 100% ad-free experience.
+
+---
+
 ## Running Automated Tests
 
 ```powershell

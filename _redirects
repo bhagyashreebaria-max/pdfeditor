@@ -1,0 +1,2 @@
+# Cloudflare Pages Redirects / SPA Rules
+/index.html   /   200

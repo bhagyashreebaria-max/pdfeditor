@@ -6,14 +6,20 @@ Unlike traditional document suites that present massive grids of 60+ disconnecte
 
 ---
 
-## 🌐 Live Website (Free GitHub Pages Deployment)
+## 🌐 Live Website Deployments (100% Free Hosting)
 
 Experience the live application right now in your browser with zero setup:
-👉 **[https://bhagyashreebaria-max.github.io/pdfeditor/](https://bhagyashreebaria-max.github.io/pdfeditor/)**
+- **GitHub Pages**: 👉 **[https://bhagyashreebaria-max.github.io/pdfeditor/](https://bhagyashreebaria-max.github.io/pdfeditor/)**
+- **Cloudflare Pages**: Ready to deploy with unlimited free bandwidth, worldwide edge CDN, and custom domain on **[Cloudflare Pages](https://pages.cloudflare.com/)**.
 
-- **100% In-Browser Privacy**: All PDF operations (Merge, Slice, A4 Image Scaling, Rotate, Delete) execute client-side via WebAssembly. Your files never leave your device.
-- **Top 1% Designer UI**: Dark luxury obsidian glassmorphism, silky micro-animations, and interactive card sequencer.
-- **100% Free Hosting**: Hosted permanently on GitHub Pages with zero server bills.
+### ⚡ 1-Minute Cloudflare Pages Setup:
+1. Log in to [Cloudflare Dashboard](https://dash.cloudflare.com/) and go to **Workers & Pages** → **Create application** → **Pages** → **Connect to Git**.
+2. Select your repository: `bhagyashreebaria-max/pdfeditor`.
+3. In Build settings:
+   - **Framework preset**: `None`
+   - **Build command**: *(Leave blank)*
+   - **Build output directory**: `.` (or `docs`)
+4. Click **Save and Deploy**. Your site is instantly live on Cloudflare's global edge network at `https://<your-project>.pages.dev` with free SSL and custom domain support!
 
 ---
 

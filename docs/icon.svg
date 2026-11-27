@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="50%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#020617" />
+    </linearGradient>
+    <linearGradient id="prismFace1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+    <linearGradient id="prismFace2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#818cf8" />
+      <stop offset="100%" stop-color="#4f46e5" />
+    </linearGradient>
+    <linearGradient id="prismFace3" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c084fc" />
+      <stop offset="100%" stop-color="#9333ea" />
+    </linearGradient>
+    <linearGradient id="beamGrad" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.8" />
+    </linearGradient>
+    <linearGradient id="spectrumCyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.8" />
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="spectrumGreen" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.8" />
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="spectrumAmber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.8" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="spectrumRose" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.8" />
+      <stop offset="100%" stop-color="#e11d48" stop-opacity="0" />
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="16" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <!-- App Rounded Icon Base -->
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <rect width="504" height="504" x="4" y="4" rx="108" fill="none" stroke="#334155" stroke-width="3" opacity="0.6" />
+
+  <!-- Incoming Coherent Light Beam -->
+  <path d="M 40 256 L 220 256" stroke="url(#beamGrad)" stroke-width="8" stroke-linecap="round" />
+
+  <!-- Refracted Dispersed Spectrum Beams -->
+  <path d="M 280 236 L 470 160" stroke="url(#spectrumRose)" stroke-width="7" stroke-linecap="round" />
+  <path d="M 292 250 L 476 215" stroke="url(#spectrumAmber)" stroke-width="7" stroke-linecap="round" />
+  <path d="M 296 262 L 476 270" stroke="url(#spectrumGreen)" stroke-width="7" stroke-linecap="round" />
+  <path d="M 284 278 L 470 330" stroke="url(#spectrumCyan)" stroke-width="7" stroke-linecap="round" />
+
+  <!-- 3D Prism Hex / Triangular Geometry -->
+  <g filter="url(#glow)">
+    <!-- Top Apex to Center -->
+    <polygon points="256,120 340,240 256,290" fill="url(#prismFace1)" opacity="0.95" />
+    <!-- Center to Bottom Left -->
+    <polygon points="256,120 256,290 172,240" fill="url(#prismFace2)" opacity="0.90" />
+    <!-- Bottom Base Pyramid -->
+    <polygon points="172,240 256,290 340,240 256,380" fill="url(#prismFace3)" opacity="0.85" />
+  </g>
+
+  <!-- Accent Inner Core Prism Outline -->
+  <polygon points="256,120 340,240 256,380 172,240" fill="none" stroke="#ffffff" stroke-width="4" opacity="0.8" />
+  <line x1="256" y1="120" x2="256" y2="380" stroke="#ffffff" stroke-width="2.5" opacity="0.5" />
+  <line x1="172" y1="240" x2="340" y2="240" stroke="#ffffff" stroke-width="2.5" opacity="0.5" />
+
+  <!-- Document Silhouette Accent inside Prism Core -->
+  <g transform="translate(236, 230) scale(0.85)" opacity="0.9">
+    <path d="M4 2h16a2 2 0 0 1 2 2v20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#ffffff" fill-opacity="0.15" stroke="#ffffff" stroke-width="2" />
+    <line x1="7" y1="8" x2="17" y2="8" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
+    <line x1="7" y1="13" x2="17" y2="13" stroke="#818cf8" stroke-width="2.5" stroke-linecap="round" />
+    <line x1="7" y1="18" x2="13" y2="18" stroke="#c084fc" stroke-width="2.5" stroke-linecap="round" />
+  </g>
+</svg>

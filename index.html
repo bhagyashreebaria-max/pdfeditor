@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#08090d">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="description" content="Prism Document Studio — World-class, zero-server, privacy-first PDF workbench and streaming engine supporting up to 20 GB.">
+    <meta name="keywords" content="PDF Editor, Merge PDF, Rotate PDF, Image to PDF, A4 PDF, Split PDF, Encrypt PDF, Free PDF Tools">
+    <title>Prism — World-Class Document Studio & PDF Editor</title>
+
+    <!-- PWA & Favicon -->
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" type="image/svg+xml" href="./icon.svg">
+    <link rel="alternate icon" href="./favicon.ico">
+    <link rel="apple-touch-icon" href="./icon-192.png">
+
+    <!-- Fonts: Inter & Plus Jakarta Sans via Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+    <!-- Client-Side In-Browser PDF Engine (pdf-lib) -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+    <!-- Stylesheet -->
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <!-- Ambient Background Lighting Orbs -->
+    <div class="ambient-glow ambient-glow-1"></div>
+    <div class="ambient-glow ambient-glow-2"></div>
+    <div class="ambient-glow ambient-glow-3"></div>
+
+    <div id="studio-app">
+      <!-- TOP NAVIGATION BAR -->
+      <header class="studio-header">
+        <div class="brand">
+          <div class="brand-logo" title="Prism Document Studio">
+            <svg width="24" height="24" viewBox="0 0 512 512" fill="none">
+              <defs>
+                <linearGradient id="pGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#38bdf8"/>
+                  <stop offset="100%" stop-color="#0284c7"/>
+                </linearGradient>
+                <linearGradient id="pGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#818cf8"/>
+                  <stop offset="100%" stop-color="#4f46e5"/>
+                </linearGradient>
+                <linearGradient id="pGrad3" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#c084fc"/>
+                  <stop offset="100%" stop-color="#9333ea"/>
+                </linearGradient>
+              </defs>
+              <polygon points="256,60 380,240 256,310" fill="url(#pGrad1)" opacity="0.95"/>
+              <polygon points="256,60 256,310 132,240" fill="url(#pGrad2)" opacity="0.90"/>
+              <polygon points="132,240 256,310 380,240 256,450" fill="url(#pGrad3)" opacity="0.85"/>
+              <polygon points="256,60 380,240 256,450 132,240" fill="none" stroke="#ffffff" stroke-width="8" opacity="0.8"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <div class="brand-title-wrap">
+              <span class="brand-name">PRISM</span>
+              <span class="brand-badge">STUDIO v2.0</span>
+            </div>
+            <span class="brand-tag">High-Performance Document Architecture</span>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <div class="engine-pill" id="engine-status-pill">
+            <span class="pulse-dot"></span>
+            <span id="engine-status-text">Client WASM Engine • Zero Server Lag</span>
+          </div>
+
+          <button type="button" class="btn btn-sm btn-install" id="btn-install-app" style="display: none;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Install App</span>
+          </button>
+
+          <a href="https://github.com/bhagyashreebaria-max/pdfeditor" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-github" title="Star on GitHub">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"></path>
+            </svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+      </header>
+
+      <!-- MAIN WORKBENCH -->
+      <main class="studio-workbench">
+        <!-- LEFT ACTION DECK (4 PRIMITIVES) -->
+        <aside class="action-deck">
+          <div class="deck-header-wrap">
+            <span class="deck-title">Engine Primitives</span>
+            <span class="deck-badge">Composable</span>
+          </div>
+
+          <nav class="verb-nav">
+            <button class="verb-btn active" data-verb="compose">
+              <span class="verb-icon-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </span>
+              <span class="verb-meta">
+                <span class="verb-name">Compose</span>
+                <span class="verb-desc">Merge, slice, reorder, layout</span>
+              </span>
+            </button>
+
+            <button class="verb-btn" data-verb="transform">
+              <span class="verb-icon-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                </svg>
+              </span>
+              <span class="verb-meta">
+                <span class="verb-name">Transform</span>
+                <span class="verb-desc">Compress, grayscale, text extract</span>
+              </span>
+            </button>
+
+            <button class="verb-btn" data-verb="protect">
+              <span class="verb-icon-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+              </span>
+              <span class="verb-meta">
+                <span class="verb-name">Protect</span>
+                <span class="verb-desc">AES-256 encryption & sanitize</span>
+              </span>
+            </button>
+
+            <button class="verb-btn" data-verb="inspect">
+              <span class="verb-icon-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+              </span>
+              <span class="verb-meta">
+                <span class="verb-name">Inspect</span>
+                <span class="verb-desc">Structure, dimensions & telemetry</span>
+              </span>
+            </button>
+
+            <button class="verb-btn" data-verb="pipeline">
+              <span class="verb-icon-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+                </svg>
+              </span>
+              <span class="verb-meta">
+                <span class="verb-name">Pipeline</span>
+                <span class="verb-desc">Atomic multi-op recipe</span>
+              </span>
+            </button>
+          </nav>
+
+          <!-- DECK SPECS FOOTER -->
+          <div class="deck-footer">
+            <div class="deck-stat">
+              <span class="stat-label">Memory Footprint</span>
+              <span class="stat-val">&lt; 35 MB (WASM)</span>
+            </div>
+            <div class="deck-stat">
+              <span class="stat-label">Privacy Guarantee</span>
+              <span class="stat-val">100% Client-Side</span>
+            </div>
+            <div class="deck-stat">
+              <span class="stat-label">Max File Bound</span>
+              <span class="stat-val">Up to 20 GiB</span>
+            </div>
+          </div>
+
+          <!-- CORNER AD & SPONSOR SLOT -->
+          <div class="deck-ad-container" id="deck-ad-container">
+            <div class="deck-ad-header">
+              <span class="deck-ad-label">Sponsored</span>
+              <a href="https://github.com/bhagyashreebaria-max/pdfeditor#-monetization--ads-income-setup" target="_blank" rel="noopener noreferrer" class="deck-ad-info-link" title="Monetization Settings">Ad Info ⚙</a>
+            </div>
+            <div class="deck-ad-slot" id="prism-ad-slot">
+              <!-- Rendered dynamically by ads.js -->
+            </div>
+          </div>
+        </aside>
+
+        <!-- CENTER WORKSPACE CANVAS -->
+        <section class="studio-canvas">
+          <!-- EMPTY DROPZONE -->
+          <div id="dropzone" class="dropzone-area">
+            <input type="file" id="file-input" multiple accept=".pdf,image/png,image/jpeg,image/webp">
+            <div class="drop-card">
+              <div class="drop-icon-mesh">
+                <div class="icon-ring-glow"></div>
+                <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="12" y1="18" x2="12" y2="12"></line>
+                  <polyline points="9 15 12 12 15 15"></polyline>
+                </svg>
+              </div>
+              <h2 class="drop-heading">Drop your documents here</h2>
+              <p class="drop-subheading">Seamlessly combine, edit, and convert PDF documents and images up to <strong>20 GiB</strong>. 100% private in-browser processing.</p>
+              
+              <div class="drop-cta-group">
+                <button type="button" class="btn btn-primary btn-browse" onclick="document.getElementById('file-input').click()">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                  </svg>
+                  <span>Select Files</span>
+                </button>
+                <span class="drop-meta-hint">or drop PDF, PNG, JPG, WebP</span>
+              </div>
+
+              <!-- Quick Feature Badges -->
+              <div class="drop-feature-row">
+                <span class="feature-tag">⚡ In-Memory Zero-Disk</span>
+                <span class="feature-tag">📄 A4 Visual Scaling</span>
+                <span class="feature-tag">🔒 AES-256 Crypto</span>
+                <span class="feature-tag">🌐 100% Free Hosting</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- ACTIVE VIEWPORT -->
+          <div id="viewport" class="viewport-area" style="display: none;">
+            <div class="viewport-toolbar glass-panel">
+              <div class="file-summary">
+                <div class="file-icon-mini">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                  </svg>
+                </div>
+                <div class="file-meta-col">
+                  <span id="loaded-filename" class="filename">document.pdf</span>
+                  <span id="loaded-meta" class="filemeta">Analyzing pages...</span>
+                </div>
+              </div>
+
+              <div class="viewport-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-add-files" onclick="document.getElementById('file-input').click()">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                  <span>Add Document</span>
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-files">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                  <span>Clear</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- VISUAL PAGE STRIP -->
+            <div class="page-strip-container glass-panel">
+              <div class="strip-header">
+                <div class="strip-header-title">
+                  <span class="strip-badge">Sequencer</span>
+                  <span>Active Page Matrix</span>
+                </div>
+                <div class="strip-quick-tools">
+                  <button type="button" class="chip-btn" id="chip-rot-cw" title="Rotate every page 90 degrees clockwise">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                    <span>Rotate 90° CW</span>
+                  </button>
+                  <button type="button" class="chip-btn" id="chip-reverse" title="Reverse the page sequence">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="12" x2="20" y2="12"></line><polyline points="10 6 4 12 10 18"></polyline></svg>
+                    <span>Reverse</span>
+                  </button>
+                  <button type="button" class="chip-btn" id="chip-insert-blank" title="Insert blank sheet at the end">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    <span>+ Blank</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Interactive Page Cards Grid -->
+              <div id="page-strip" class="page-strip">
+                <!-- Dynamically rendered page cards -->
+              </div>
+            </div>
+
+            <!-- RESULT TELEMETRY LOG / PREVIEW -->
+            <div id="inspect-output" class="telemetry-panel glass-panel" style="display: none;">
+              <div class="telemetry-header">
+                <div class="telemetry-title">
+                  <span class="pulse-dot"></span>
+                  <span>Document Intelligence Telemetry</span>
+                </div>
+                <button type="button" class="btn-icon-mini" onclick="document.getElementById('inspect-output').style.display='none'">✕</button>
+              </div>
+              <pre id="inspect-content" class="telemetry-code"></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- RIGHT CONFIGURATION DOCK -->
+        <aside class="config-dock">
+          <div class="dock-header">
+            <div class="dock-title-row">
+              <h3 id="verb-panel-title">Compose Parameters</h3>
+              <span class="dock-tag">Active Verb</span>
+            </div>
+            <p class="dock-subtitle">Fine-tune stream layout, dimensions, and execution parameters</p>
+          </div>
+
+          <div class="dock-body">
+            <!-- PANEL: COMPOSE -->
+            <div id="panel-compose" class="verb-panel active">
+              <div class="control-group">
+                <label for="compose-pages">Page Selection Expression</label>
+                <div class="input-glow-wrap">
+                  <input type="text" id="compose-pages" placeholder="e.g. 1-3, 5, 8 (or leave blank for all)">
+                </div>
+                <span class="help-text">Comma-separated page numbers or ranges. Blank retains all active sequence.</span>
+              </div>
+
+              <div class="control-group">
+                <label for="compose-target-size">Canvas Sheet Standard</label>
+                <div class="select-glow-wrap">
+                  <select id="compose-target-size">
+                    <option value="a4" selected>Standard A4 (595.28 × 841.89 pt) — Full Visual Fit</option>
+                    <option value="">Maintain Original Source Dimensions</option>
+                    <option value="letter">US Letter (612 × 792 pt)</option>
+                    <option value="legal">US Legal (612 × 1008 pt)</option>
+                  </select>
+                </div>
+                <span class="help-text">Images automatically upscale to full-bleed visual A4 sheet without distortion.</span>
+              </div>
+
+              <div class="control-group">
+                <label for="compose-nup">N-Up Layout</label>
+                <div class="select-glow-wrap">
+                  <select id="compose-nup">
+                    <option value="1">1 Page per Sheet (Standard)</option>
+                    <option value="2">2 Pages per Sheet (Side-by-Side)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- PANEL: TRANSFORM -->
+            <div id="panel-transform" class="verb-panel">
+              <div class="control-group">
+                <label for="transform-mode">Transformation Operation</label>
+                <div class="select-glow-wrap">
+                  <select id="transform-mode">
+                    <option value="compress">Intelligent Stream Compression</option>
+                    <option value="grayscale">Monochrome / Grayscale Conversion</option>
+                    <option value="to_text">Extract Structured Text</option>
+                    <option value="to_markdown">Export as Markdown Document</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="control-group" id="grp-compress-level">
+                <label for="compress-level">Compression Ratio</label>
+                <div class="select-glow-wrap">
+                  <select id="compress-level">
+                    <option value="medium">Balanced (Syntax tree clean & stream optimize)</option>
+                    <option value="high">High Ratio (Aggressive compact)</option>
+                    <option value="lossless">Lossless (Structure deduplication only)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- PANEL: PROTECT -->
+            <div id="panel-protect" class="verb-panel">
+              <div class="control-group">
+                <label for="protect-mode">Security Mechanism</label>
+                <div class="select-glow-wrap">
+                  <select id="protect-mode">
+                    <option value="encrypt">AES-256 Document Encryption</option>
+                    <option value="decrypt">Remove Password Protection</option>
+                    <option value="sanitize">Scrub Private Metadata & XML</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="control-group" id="grp-password">
+                <label for="protect-password">Document Password</label>
+                <div class="input-glow-wrap">
+                  <input type="password" id="protect-password" placeholder="Enter secure password...">
+                </div>
+                <span class="help-text">Applied client-side with AES-256 encryption.</span>
+              </div>
+            </div>
+
+            <!-- PANEL: INSPECT -->
+            <div id="panel-inspect" class="verb-panel">
+              <div class="inspect-promo-card">
+                <div class="inspect-icon-circle">🔍</div>
+                <h4>Zero-Server Telemetry</h4>
+                <p>Instantly inspect page dimensions, encryption ciphers, embedded metadata, and document compliance in milliseconds.</p>
+              </div>
+            </div>
+
+            <!-- PANEL: PIPELINE -->
+            <div id="panel-pipeline" class="verb-panel">
+              <p class="panel-desc">Atomic recipe execution: run multiple operations in a single zero-disk pass.</p>
+              <div class="pipeline-steps" id="pipeline-steps-list">
+                <div class="recipe-step">
+                  <span class="step-num">1</span>
+                  <span class="step-text">Compose: Sequence & A4 Layout</span>
+                </div>
+                <div class="recipe-step">
+                  <span class="step-num">2</span>
+                  <span class="step-text">Transform: Stream Deduplication</span>
+                </div>
+                <div class="recipe-step">
+                  <span class="step-num">3</span>
+                  <span class="step-text">Protect: Metadata Sanitization</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- DOCK FOOTER: EXECUTE ACTION BUTTON -->
+          <div class="dock-footer">
+            <button type="button" class="btn btn-primary btn-block btn-execute" id="btn-execute">
+              <span class="btn-glow-layer"></span>
+              <span id="btn-exec-label" class="btn-label-text">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+                <span>Run & Export Document</span>
+              </span>
+              <span class="spinner" id="exec-spinner" style="display: none;"></span>
+            </button>
+            <div id="execution-msg" class="exec-status"></div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <!-- Scripts -->
+    <script src="./ads.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

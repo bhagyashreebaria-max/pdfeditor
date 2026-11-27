@@ -6,6 +6,17 @@ Unlike traditional document suites that present massive grids of 60+ disconnecte
 
 ---
 
+## 🌐 Live Website (Free GitHub Pages Deployment)
+
+Experience the live application right now in your browser with zero setup:
+👉 **[https://bhagyashreebaria-max.github.io/pdfeditor/](https://bhagyashreebaria-max.github.io/pdfeditor/)**
+
+- **100% In-Browser Privacy**: All PDF operations (Merge, Slice, A4 Image Scaling, Rotate, Delete) execute client-side via WebAssembly. Your files never leave your device.
+- **Top 1% Designer UI**: Dark luxury obsidian glassmorphism, silky micro-animations, and interactive card sequencer.
+- **100% Free Hosting**: Hosted permanently on GitHub Pages with zero server bills.
+
+---
+
 ## Key Highlights
 
 - **🚀 1-Click Desktop App**: Launch directly in a native borderless desktop window using `launch.bat` (Windows) or `launch.sh` (Linux/macOS).

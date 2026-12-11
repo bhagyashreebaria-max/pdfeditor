@@ -138,6 +138,7 @@ Lossless and perceptual document optimization:
 * **Advanced splitting**: Separate odd/even pages or split a document into fixed-size page groups, each delivered as a PDF in a ZIP. Table extraction detects selectable-text/vector-line tables and exports CSV files; it does not OCR scanned tables. CSV formula-like cells are escaped for safer spreadsheet opening. These workflows require the local engine.
 * **Text data export**: Export selectable text blocks and their page coordinates as CSV, or detect page tables and export individual tables as CSV files.
 * **HTML export**: Rebuild a printable page layout from selectable text blocks and their coordinates. It preserves approximate text placement, but does not embed PDF images or reproduce every font/layout detail.
+* **Embedded image management**: Extract raster image resources or replace embedded images with transparent placeholders across the document. This removes their visible content, but is not guaranteed byte-level sanitization; shared image references can affect multiple pages.
 * **Page orientation normalization**: Apply existing PDF page-rotation metadata into the page content, for consumers that do not honor rotation flags.
 * **Structural rewrite**: Reopen and rewrite a PDF with the document library's recovery support, regenerating object streams where possible. This cannot recover content that is missing or irreparably damaged.
 * **Bookmarks**: Add a navigable PDF outline with optional nested headings and validated page targets using the local engine.

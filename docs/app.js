@@ -84,7 +84,7 @@ function setActiveVerb(verb) {
 }
 
 const transformMode = document.getElementById("transform-mode");
-const backendOnlyModes = ["compress", "grayscale", "to_text", "to_markdown", "to_json", "linearize", "to_images", "to_svg", "split_pages", "bookmarks", "remove_bookmarks", "annotate", "fill_form", "flatten_forms", "delete_pages", "rotate_pages", "resize_pages", "insert_blank_pages", "extract_images", "extract_attachments", "remove_attachments", "flatten_annotations", "remove_annotations", "remove_blank_pages", "crop_to_content", "split_ranges", "extract_fonts", "extract_links", "add_page_labels", "clear_page_labels", "reverse_pages", "replace_text", "remove_links", "add_attachment", "add_links", "export_annotations"];
+const backendOnlyModes = ["compress", "grayscale", "to_text", "to_markdown", "to_json", "to_csv", "to_html", "repair", "linearize", "to_images", "to_svg", "split_pages", "split_even_odd", "split_by_count", "extract_tables", "bookmarks", "remove_bookmarks", "annotate", "fill_form", "flatten_forms", "delete_pages", "rotate_pages", "normalize_rotation", "resize_pages", "insert_blank_pages", "extract_images", "remove_images", "extract_attachments", "remove_attachments", "flatten_annotations", "remove_annotations", "remove_blank_pages", "crop_to_content", "split_ranges", "extract_fonts", "extract_links", "add_page_labels", "clear_page_labels", "reverse_pages", "replace_text", "remove_links", "add_attachment", "add_links", "export_annotations"];
 function updateTransformControls() {
   const metadataMode = transformMode.value === "metadata";
   const pageMode = ["extract_pages", "split_pages", "to_images", "to_svg"].includes(transformMode.value);
@@ -92,7 +92,7 @@ function updateTransformControls() {
   const bookmarkMode = transformMode.value === "bookmarks";
   const annotationMode = transformMode.value === "annotate";
   const formFillMode = transformMode.value === "fill_form";
-  const pageToolsMode = ["delete_pages", "rotate_pages", "resize_pages", "insert_blank_pages"].includes(transformMode.value);
+  const pageToolsMode = ["delete_pages", "rotate_pages", "normalize_rotation", "resize_pages", "insert_blank_pages"].includes(transformMode.value);
   const labelMode = transformMode.value === "add_page_labels";
   document.getElementById("grp-compress-level").style.display = transformMode.value === "compress" ? "" : "none";
   document.getElementById("grp-metadata-fields").style.display = metadataMode ? "" : "none";
@@ -103,6 +103,7 @@ function updateTransformControls() {
   document.getElementById("grp-form-fields").style.display = formFillMode ? "" : "none";
   document.getElementById("grp-page-tools").style.display = pageToolsMode ? "" : "none";
   document.getElementById("grp-split-ranges").style.display = transformMode.value === "split_ranges" ? "" : "none";
+  document.getElementById("grp-split-count").style.display = transformMode.value === "split_by_count" ? "" : "none";
   document.getElementById("grp-content-crop").style.display = transformMode.value === "crop_to_content" ? "" : "none";
   document.getElementById("grp-page-labels").style.display = labelMode ? "" : "none";
   document.getElementById("grp-replace-text").style.display = transformMode.value === "replace_text" ? "" : "none";
@@ -1019,6 +1020,12 @@ async function executeViaBackend(startTime) {
         .split(/\r?\n/).map((range) => range.trim()).filter(Boolean);
       if (!options.ranges.length) throw new Error("Enter at least one page range, one per line.");
     }
+    if (mode === "split_by_count") {
+      options.pages_per_file = Number(document.getElementById("transform-pages-per-file").value);
+      if (!Number.isInteger(options.pages_per_file) || options.pages_per_file < 1) {
+        throw new Error("Pages per output PDF must be a positive whole number.");
+      }
+    }
     if (mode === "crop_to_content") {
       options.margin = Number(document.getElementById("transform-content-margin").value || 0);
     }
@@ -1107,7 +1114,9 @@ async function executeViaBackend(startTime) {
       "image/tiff": "tiff",
       "image/svg+xml": "svg",
       "text/markdown": "md",
+      "text/csv": "csv",
       "text/plain": "txt",
+      "text/html": "html",
     };
     const extension = extensions[mediaType] || "pdf";
     a.download = `prism_output.${extension}`;

@@ -135,6 +135,12 @@ Lossless and perceptual document optimization:
 * **Color Space**: Fast monochrome/grayscale conversion.
 * **Format Conversion**: Export all or selected PDF pages to raster formats (`PNG`, `JPEG`, `WebP`, `TIFF`) with resolution control, or to vector SVG, plus structured text, Markdown, and page/block-coordinate JSON exports. Multi-page image/SVG results are packaged as a ZIP.
 * **Page Extraction & Splitting**: Extract an ordered selection of pages to one PDF in the browser or backend, or package one-page PDFs into a ZIP using the local engine.
+* **Advanced splitting**: Separate odd/even pages or split a document into fixed-size page groups, each delivered as a PDF in a ZIP. Table extraction detects selectable-text/vector-line tables and exports CSV files; it does not OCR scanned tables. CSV formula-like cells are escaped for safer spreadsheet opening. These workflows require the local engine.
+* **Text data export**: Export selectable text blocks and their page coordinates as CSV, or detect page tables and export individual tables as CSV files.
+* **HTML export**: Rebuild a printable page layout from selectable text blocks and their coordinates. It preserves approximate text placement, but does not embed PDF images or reproduce every font/layout detail.
+* **Embedded image management**: Extract raster image resources or replace embedded images with transparent placeholders across the document. This removes their visible content, but is not guaranteed byte-level sanitization; shared image references can affect multiple pages.
+* **Page orientation normalization**: Apply existing PDF page-rotation metadata into the page content, for consumers that do not honor rotation flags.
+* **Structural rewrite**: Reopen and rewrite a PDF with the document library's recovery support, regenerating object streams where possible. This cannot recover content that is missing or irreparably damaged.
 * **Bookmarks**: Add a navigable PDF outline with optional nested headings and validated page targets using the local engine.
 * **Bookmark cleanup**: Remove the existing outline/bookmarks using the local engine.
 * **Text annotations**: Highlight, underline, strike through, or attach a note to occurrences of selected text using the local engine. This searches selectable text, not scanned-page OCR.
@@ -142,6 +148,7 @@ Lossless and perceptual document optimization:
 * **Page editing**: Delete selected pages, rotate selected pages, resize pages to A4/Letter/Legal while preserving orientation, insert blank pages at selected boundaries, reverse the page order, and remove detected blank pages.
 * **Page ranges and layout**: Extract selected pages, split into one-page PDFs, split custom page ranges into separate PDFs, or compose pages into 1-up, 2-up, and 4-up sheets.
 * **Embedded content**: Extract embedded images, embedded fonts, and file attachments to ZIP archives; export page links as JSON; remove attachments; and flatten or remove page annotations.
+* **Image cleanup**: Remove embedded images from the whole document. Shared image resources are removed from every occurrence in the PDF.
 * **Document cleanup and navigation**: Crop pages to detected content; add or clear decimal, Roman, or alphabetic page labels. Content-based cropping uses detectable text/images/vector drawings rather than OCR. These operations require the local engine.
 * **Text replacement and links**: Replace or remove occurrences of selectable text and remove hyperlinks. Text replacement uses a white redaction patch with a basic replacement font, which may alter layout and needs visual review; it does not OCR scans.
 * **Link and annotation data**: Add validated HTTP/HTTPS/email links to explicit page rectangles and export annotation metadata as JSON; page coordinates are in PDF points.

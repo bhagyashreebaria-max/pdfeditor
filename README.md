@@ -120,22 +120,44 @@ High-speed page composition and multi-document arrangement:
 * **Page Selection**: Slicing and expressions (`1-3, 5, 8-10`, `reverse`).
 * **Visual A4 Image Scaling**: Automatically maps images into full-bleed standard A4 canvas ($595.28 \times 841.89$ pt portrait, $841.89 \times 595.28$ pt landscape) preserving original aspect ratios.
 * **Rotation**: Per-page or document-wide (90°, 180°, 270°).
+* **Page organization**: Reorder, rotate, remove, and duplicate individual pages from the workspace strip. Repeated page indices are supported by the compose API; multi-file selection uses positions in the merged document.
 * **Blank Page Insertion**: Insert blank sheets at arbitrary indices.
 * **N-Up Layout**: 2-up side-by-side sheet arrangement.
+* **Finishing**: Add a text watermark and sequential page numbers to the composed output.
+* **Page Cropping**: Trim independently configurable left, top, right, and bottom margins (points) from every page.
+* **Headers & Footers**: Add aligned page headers/footers with `{page}` and `{pages}` template fields.
+* **Text/Image Stamps**: Place a custom-color text stamp or PNG/JPEG stamp at a selected page anchor across the output. Image stamps are limited to 10 MiB.
+* **Page finishing**: Apply a configurable border, a solid background (local engine required), and selective Bates numbers with prefix/suffix and zero-padded sequence.
 
 ### 2. `Transform` (`POST /api/v1/transform`)
 Lossless and perceptual document optimization:
 * **Compression**: Balanced clean stream compaction, aggressive downsampling (`high`), or syntax tree optimization (`lossless`).
 * **Color Space**: Fast monochrome/grayscale conversion.
-* **Format Conversion**: PDF to raster image zip/single page (`PNG`, `JPEG`), structured text export, and Markdown with block delimiters.
+* **Format Conversion**: Export all or selected PDF pages to raster formats (`PNG`, `JPEG`, `WebP`, `TIFF`) with resolution control, or to vector SVG, plus structured text, Markdown, and page/block-coordinate JSON exports. Multi-page image/SVG results are packaged as a ZIP.
+* **Page Extraction & Splitting**: Extract an ordered selection of pages to one PDF in the browser or backend, or package one-page PDFs into a ZIP using the local engine.
+* **Bookmarks**: Add a navigable PDF outline with optional nested headings and validated page targets using the local engine.
+* **Bookmark cleanup**: Remove the existing outline/bookmarks using the local engine.
+* **Text annotations**: Highlight, underline, strike through, or attach a note to occurrences of selected text using the local engine. This searches selectable text, not scanned-page OCR.
+* **Form workflows**: Fill named text fields from a JSON object or flatten interactive form fields into page content. Choice fields, buttons, and signatures are not filled; these operations require the local engine.
+* **Page editing**: Delete selected pages, rotate selected pages, resize pages to A4/Letter/Legal while preserving orientation, insert blank pages at selected boundaries, reverse the page order, and remove detected blank pages.
+* **Page ranges and layout**: Extract selected pages, split into one-page PDFs, split custom page ranges into separate PDFs, or compose pages into 1-up, 2-up, and 4-up sheets.
+* **Embedded content**: Extract embedded images, embedded fonts, and file attachments to ZIP archives; export page links as JSON; remove attachments; and flatten or remove page annotations.
+* **Document cleanup and navigation**: Crop pages to detected content; add or clear decimal, Roman, or alphabetic page labels. Content-based cropping uses detectable text/images/vector drawings rather than OCR. These operations require the local engine.
+* **Text replacement and links**: Replace or remove occurrences of selectable text and remove hyperlinks. Text replacement uses a white redaction patch with a basic replacement font, which may alter layout and needs visual review; it does not OCR scans.
+* **Link and annotation data**: Add validated HTTP/HTTPS/email links to explicit page rectangles and export annotation metadata as JSON; page coordinates are in PDF points.
+* **Attachments**: Add a file attachment to a PDF (up to 10 MiB), as well as export or remove embedded attachments.
 * **Linearization**: Optimization for fast web view.
+* **Metadata**: Update the title, author, subject, keywords, and creator while preserving unspecified fields and page content.
+* **Transform Controls**: Raster conversion and grayscale expose resolution settings; backend-only transformations report clearly when the local engine is unavailable rather than downloading an unchanged PDF.
 
 ### 3. `Protect` (`POST /api/v1/protect`)
 Cryptographic document security and data hygiene:
 * **AES-256 Encryption**: User & owner passwords with fine-grained permission flags (printing, copying).
 * **Decryption**: Password removal and decryption.
-* **Sanitization**: Deep stripping of metadata, private XML, annotations, links, and JavaScript.
-* **Permanent Redaction**: Text and coordinate redaction with permanent blackouts.
+* **Digital Signature**: Apply a PKCS#12 certificate signature with an optional certificate password using the local engine.
+* **Permissions**: Set advisory printing and copying restrictions during encryption.
+* **Sanitization**: Remove document metadata/XMP, attachments, annotations, links, document/page actions, JavaScript name trees, and form actions/XFA using the local engine.
+* **Permanent Redaction**: Remove matching text and apply permanent blackouts using the local processing engine. This text-match tool does not OCR scanned pages; inspect output before distribution.
 * **Digital Signature**: Standard PKCS#12 (`.p12`/`.pfx`) cryptographic signing.
 
 ### 4. `Inspect` (`POST /api/v1/inspect`)
@@ -157,18 +179,9 @@ The composable recipe runner: executes an arbitrary sequence of verbs in memory 
 
 ---
 
-## Efficiency Comparison
+## Independent implementation
 
-| Metric | Traditional Legacy Suites (e.g. Stirling-PDF / Java) | Prism Composable Engine |
-| :--- | :--- | :--- |
-| **Runtime Stack** | Heavy Java Virtual Machine (Spring Boot, Tomcat) | Native Go 1.22+ Gateway + Fast Python Worker |
-| **Idle Memory Footprint** | ~1 GB – 2.5 GB RAM | **< 50 MB RAM** |
-| **Startup Latency** | 15 – 45 seconds | **< 1 second** |
-| **Storage Architecture** | Temporary disk files, upload buffering | **Zero-disk in-memory streaming** |
-| **Max Payload Size** | Typically 50 MB - 100 MB | **Up to 20 GiB (In-Memory Streaming)** |
-| **Image to PDF Quality** | Cropped or unscaled | **Standard A4 Full-Page Canvas Fitting** |
-| **Multi-Op Workflow** | Upload $\to$ Step 1 $\to$ Download $\to$ Re-upload | **Single-pass atomic pipeline execution** |
-| **Catalog Paradigm** | 60+ isolated micro-tool buttons | **4 composable verbs + unified visual studio** |
+Prism's workflows and application code are independently implemented for this repository. The project does not use another PDF product's engine, services, code, or assets. It builds on documented third-party libraries, including PyMuPDF, pikepdf, pyHanko, Pillow, and pdf-lib; see the dependency manifests for the full list and licenses.
 
 ---
 

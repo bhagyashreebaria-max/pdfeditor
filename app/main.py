@@ -112,8 +112,8 @@ async def api_index():
         "architecture": "composable-primitives",
         "version": "2.0.0",
         "primitives": [
-            {"verb": "compose", "path": "/api/v1/compose", "description": "Multi-document merge, slice, reorder, rotate, blank, N-up"},
-            {"verb": "transform", "path": "/api/v1/transform", "description": "Compression, grayscale, image/text extraction, linearization"},
+            {"verb": "compose", "path": "/api/v1/compose", "description": "Merge, slice, reorder, duplicate, rotate, blank, N-up, page numbers, watermarks, text/image stamps, Bates numbers, borders, and backgrounds"},
+            {"verb": "transform", "path": "/api/v1/transform", "description": "Compression, grayscale, page/image/text/Markdown conversion, metadata, bookmarks, annotations, forms, page edits, embedded-content workflows, and linearization"},
             {"verb": "protect", "path": "/api/v1/protect", "description": "AES-256 encryption, password removal, redaction, digital signing"},
             {"verb": "inspect", "path": "/api/v1/inspect", "description": "Document structure telemetry, fonts, images, and diff report"},
             {"verb": "pipeline", "path": "/api/v1/pipeline", "description": "Atomic chained multi-op execution in memory"},
@@ -148,9 +148,43 @@ async def get_capabilities():
         {"id": "split", "name": "Split & Slice", "category": "Compose", "status": "ready"},
         {"id": "rotate", "name": "Rotate", "category": "Compose", "status": "ready"},
         {"id": "reorder", "name": "Reorder", "category": "Compose", "status": "ready"},
+        {"id": "duplicate-pages", "name": "Duplicate Pages", "category": "Compose", "status": "ready"},
+        {"id": "annotate", "name": "Text Annotations", "category": "Transform", "status": "ready"},
+        {"id": "fill-form", "name": "Fill Text Form Fields", "category": "Transform", "status": "ready"},
+        {"id": "flatten-form", "name": "Flatten Form Fields", "category": "Transform", "status": "ready"},
+        {"id": "page-editing", "name": "Delete, Rotate, Resize & Insert Pages", "category": "Transform", "status": "ready"},
+        {"id": "extract-images", "name": "Extract Embedded Images", "category": "Transform", "status": "ready"},
+        {"id": "attachments", "name": "Extract or Remove Attachments", "category": "Transform", "status": "ready"},
+        {"id": "annotations", "name": "Flatten or Remove Annotations", "category": "Transform", "status": "ready"},
+        {"id": "split-ranges", "name": "Split by Custom Page Ranges", "category": "Transform", "status": "ready"},
+        {"id": "page-labels", "name": "Add or Clear Page Labels", "category": "Transform", "status": "ready"},
+        {"id": "blank-pages", "name": "Remove Blank Pages", "category": "Transform", "status": "ready"},
+        {"id": "content-crop", "name": "Crop to Detected Content", "category": "Transform", "status": "ready"},
+        {"id": "export-fonts-links", "name": "Export Fonts and Link Data", "category": "Transform", "status": "ready"},
+        {"id": "reverse-pages", "name": "Reverse Page Order", "category": "Transform", "status": "ready"},
+        {"id": "replace-text", "name": "Replace or Remove Matching Text", "category": "Transform", "status": "ready"},
+        {"id": "remove-links", "name": "Remove Hyperlinks", "category": "Transform", "status": "ready"},
+        {"id": "add-attachment", "name": "Add Embedded Attachment", "category": "Transform", "status": "ready"},
+        {"id": "remove-bookmarks", "name": "Remove PDF Bookmarks", "category": "Transform", "status": "ready"},
+        {"id": "add-links", "name": "Add Hyperlinks to Page Regions", "category": "Transform", "status": "ready"},
+        {"id": "export-annotations", "name": "Export Annotation Data", "category": "Transform", "status": "ready"},
+        {"id": "to-json", "name": "Export Text Blocks as JSON", "category": "Transform", "status": "ready"},
+        {"id": "grayscale", "name": "Convert to Grayscale", "category": "Transform", "status": "ready"},
+        {"id": "to-text", "name": "Export Text", "category": "Transform", "status": "ready"},
+        {"id": "to-markdown", "name": "Export Markdown", "category": "Transform", "status": "ready"},
+        {"id": "metadata", "name": "Edit Metadata", "category": "Transform", "status": "ready"},
+        {"id": "extract-pages", "name": "Extract Selected Pages", "category": "Transform", "status": "ready"},
+        {"id": "split-pages", "name": "Split Into Single-Page PDFs", "category": "Transform", "status": "ready"},
+        {"id": "to-images", "name": "Export Pages as Images", "category": "Transform", "status": "ready"},
+        {"id": "to-svg", "name": "Export Pages as Vector SVG", "category": "Transform", "status": "ready"},
+        {"id": "linearize", "name": "Optimize for Web Viewing", "category": "Transform", "status": "ready"},
+        {"id": "bookmarks", "name": "Add Bookmarks", "category": "Transform", "status": "ready"},
         {"id": "compress", "name": "Compress", "category": "Transform", "status": "ready"},
         {"id": "encrypt", "name": "Encrypt", "category": "Protect", "status": "ready"},
         {"id": "decrypt", "name": "Decrypt", "category": "Protect", "status": "ready"},
+        {"id": "redact", "name": "Permanent Text Redaction", "category": "Protect", "status": "ready"},
+        {"id": "sign", "name": "PKCS#12 Digital Signature", "category": "Protect", "status": "ready"},
+        {"id": "sanitize", "name": "Remove Metadata and Annotations", "category": "Protect", "status": "ready"},
     ]
 
 
@@ -172,16 +206,28 @@ async def get_status():
 async def api_compose(
     files: List[UploadFile] = File(...),
     plan: str = Form("{}"),
+    stamp_image: UploadFile = File(None),
 ):
     try:
         plan_dict = json.loads(plan) if plan else {}
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=400, detail=f"Invalid JSON in 'plan': {exc}")
+    if not isinstance(plan_dict, dict):
+        raise HTTPException(status_code=400, detail="'plan' must be a JSON object.")
 
     file_payloads = []
     for f in files:
         data = await f.read()
         file_payloads.append((f.filename or "document.pdf", data))
+    if stamp_image:
+        image_data = await stamp_image.read()
+        if len(image_data) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Stamp image exceeds the 10 MiB limit.")
+        image_options = plan_dict.get("image_stamp") or {}
+        if not isinstance(image_options, dict):
+            raise HTTPException(status_code=400, detail="'image_stamp' options must be an object.")
+        image_options["data"] = image_data
+        plan_dict["image_stamp"] = image_options
 
     async with processing_slots:
         try:
@@ -203,6 +249,7 @@ async def api_compose(
 async def api_transform(
     files: List[UploadFile] = File(...),
     options: str = Form("{}"),
+    attachment: UploadFile = File(None),
 ):
     if not files:
         raise HTTPException(status_code=400, detail="Document file is required.")
@@ -211,8 +258,16 @@ async def api_transform(
         opt_dict = json.loads(options) if options else {}
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=400, detail=f"Invalid JSON in 'options': {exc}")
+    if not isinstance(opt_dict, dict):
+        raise HTTPException(status_code=400, detail="'options' must be a JSON object.")
 
     data = await files[0].read()
+    if attachment:
+        attachment_data = await attachment.read()
+        if len(attachment_data) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Attachment exceeds the 10 MiB limit.")
+        opt_dict["attachment_data"] = attachment_data
+        opt_dict["attachment_name"] = attachment.filename or "attachment.bin"
 
     async with processing_slots:
         try:
@@ -383,6 +438,11 @@ async def process_tool_adapter(
             elif tid == "compress":
                 level = form_data.get("level", "medium")
                 out_bytes, mime, name = await run_in_threadpool(engine_transform, file_list[0][1], {"mode": "compress", "level": level})
+
+            elif tid == "annotate":
+                options = json.loads(form_data.get("options") or "{}")
+                options["mode"] = "annotate"
+                out_bytes, mime, name = await run_in_threadpool(engine_transform, file_list[0][1], options)
 
             elif tid == "grayscale":
                 out_bytes, mime, name = await run_in_threadpool(engine_transform, file_list[0][1], {"mode": "grayscale"})

@@ -1,4 +1,4 @@
-const CACHE_NAME = "prism-studio-v2";
+const CACHE_NAME = "prism-studio-v6";
 const ASSETS_TO_CACHE = [
   "/",
   "/index.html",
@@ -47,6 +47,21 @@ self.addEventListener("fetch", (event) => {
 
   // Always bypass cache for API calls, health probes, and non-GET requests
   if (request.method !== "GET" || url.pathname.startsWith("/api") || url.pathname.startsWith("/health")) {
+    return;
+  }
+
+  if (["/", "/index.html", "/app.js", "/styles.css"].includes(url.pathname)) {
+    event.respondWith(
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, responseToCache));
+          }
+          return networkResponse;
+        })
+        .catch(async () => (await caches.match(request)) || Response.error())
+    );
     return;
   }
 

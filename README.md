@@ -135,6 +135,10 @@ Lossless and perceptual document optimization:
 * **Color Space**: Fast monochrome/grayscale conversion.
 * **Format Conversion**: Export all or selected PDF pages to raster formats (`PNG`, `JPEG`, `WebP`, `TIFF`) with resolution control, or to vector SVG, plus structured text, Markdown, and page/block-coordinate JSON exports. Multi-page image/SVG results are packaged as a ZIP.
 * **Page Extraction & Splitting**: Extract an ordered selection of pages to one PDF in the browser or backend, or package one-page PDFs into a ZIP using the local engine.
+* **Advanced splitting**: Separate odd/even pages or split a document into fixed-size page groups, each delivered as a PDF in a ZIP. Table extraction detects selectable-text/vector-line tables and exports CSV files; it does not OCR scanned tables. CSV formula-like cells are escaped for safer spreadsheet opening. These workflows require the local engine.
+* **Text data export**: Export selectable text blocks and their page coordinates as CSV, or detect page tables and export individual tables as CSV files.
+* **Page orientation normalization**: Apply existing PDF page-rotation metadata into the page content, for consumers that do not honor rotation flags.
+* **Structural rewrite**: Reopen and rewrite a PDF with the document library's recovery support, regenerating object streams where possible. This cannot recover content that is missing or irreparably damaged.
 * **Bookmarks**: Add a navigable PDF outline with optional nested headings and validated page targets using the local engine.
 * **Bookmark cleanup**: Remove the existing outline/bookmarks using the local engine.
 * **Text annotations**: Highlight, underline, strike through, or attach a note to occurrences of selected text using the local engine. This searches selectable text, not scanned-page OCR.

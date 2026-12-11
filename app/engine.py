@@ -12,7 +12,8 @@ Plus the atomic Pipeline executor for chained single-pass operations.
 from __future__ import annotations
 
 import difflib
-from io import BytesIO
+import csv
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -537,7 +538,7 @@ def engine_transform(
     """
     High-efficiency conversions, compressions, and visual transformations.
     Options:
-      - mode: "compress", "grayscale", "to_images", "to_text", "to_markdown", "to_json", "linearize", "metadata", "extract_pages", "split_pages", "bookmarks", "annotate", "fill_form", "flatten_forms", "delete_pages", "rotate_pages", "resize_pages", "insert_blank_pages", "extract_images", "extract_attachments", "remove_attachments", "flatten_annotations", "remove_annotations", "remove_blank_pages", "crop_to_content", "split_ranges", "extract_fonts", "extract_links", "add_page_labels", "clear_page_labels", "reverse_pages", "replace_text", "remove_links", "add_attachment", "add_links", "export_annotations"
+      - mode: "compress", "grayscale", "to_images", "to_text", "to_markdown", "to_json", "to_csv", "repair", "linearize", "metadata", "extract_pages", "split_pages", "split_even_odd", "split_by_count", "extract_tables", "bookmarks", "annotate", "fill_form", "flatten_forms", "delete_pages", "rotate_pages", "normalize_rotation", "resize_pages", "insert_blank_pages", "extract_images", "extract_attachments", "remove_attachments", "flatten_annotations", "remove_annotations", "remove_blank_pages", "crop_to_content", "split_ranges", "extract_fonts", "extract_links", "add_page_labels", "clear_page_labels", "reverse_pages", "replace_text", "remove_links", "add_attachment", "add_links", "export_annotations"
       - level: "high", "medium", "lossless" (for compress)
       - image_format: "png" or "jpeg" (for to_images)
       - dpi: int (default 150)
@@ -564,7 +565,39 @@ def engine_transform(
     options = options or {}
     mode = str(options.get("mode", "compress")).lower()
 
-    if mode in ("extract_pages", "split_pages"):
+    if mode == "extract_tables":
+        doc = _open_pdf(data)
+        try:
+            buffer = BytesIO()
+            table_count = 0
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+                for page_number, page in enumerate(doc, start=1):
+                    finder = page.find_tables()
+                    for table_number, table in enumerate(finder.tables, start=1):
+                        rows = table.extract()
+                        if not rows:
+                            continue
+                        text_buffer = StringIO(newline="")
+                        writer = csv.writer(text_buffer, lineterminator="\n")
+                        for row in rows:
+                            safe_row = []
+                            for value in row:
+                                if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+                                    value = "'" + value
+                                safe_row.append("" if value is None else value)
+                            writer.writerow(safe_row)
+                        archive.writestr(
+                            f"page_{page_number}_table_{table_number}.csv",
+                            text_buffer.getvalue().encode("utf-8-sig"),
+                        )
+                        table_count += 1
+            if not table_count:
+                raise EngineError("No tables could be detected in this PDF.")
+            return buffer.getvalue(), "application/zip", "extracted_tables.zip"
+        finally:
+            doc.close()
+
+    if mode in ("extract_pages", "split_pages", "split_even_odd", "split_by_count"):
         doc = _open_pdf(data)
         try:
             if mode == "extract_pages":
@@ -579,19 +612,49 @@ def engine_transform(
                 finally:
                     out_doc.close()
 
+            if mode == "split_even_odd":
+                groups = (
+                    ("odd_pages.pdf", list(range(0, doc.page_count, 2))),
+                    ("even_pages.pdf", list(range(1, doc.page_count, 2))),
+                )
+                output_name = "split_even_odd.zip"
+            elif mode == "split_by_count":
+                raw_count = options.get("pages_per_file")
+                try:
+                    count_float = float(raw_count)
+                    if isinstance(raw_count, bool) or not count_float.is_integer():
+                        raise ValueError
+                    pages_per_file = int(count_float)
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise EngineError("Pages per output file must be a whole number.") from exc
+                if not 1 <= pages_per_file <= doc.page_count:
+                    raise EngineError(f"Pages per output file must be between 1 and {doc.page_count}.")
+                groups = [
+                    (
+                        f"pages_{start + 1}-{min(start + pages_per_file, doc.page_count)}.pdf",
+                        list(range(start, min(start + pages_per_file, doc.page_count))),
+                    )
+                    for start in range(0, doc.page_count, pages_per_file)
+                ]
+                output_name = "split_by_count.zip"
+            else:
+                groups = [
+                    (f"page_{index + 1}.pdf", [index])
+                    for index in range(doc.page_count)
+                ]
+                output_name = "split_pages.zip"
+
             buffer = BytesIO()
             with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-                for index in range(doc.page_count):
+                for filename, indices in groups:
                     page_doc = fitz.open()
                     try:
-                        page_doc.insert_pdf(doc, from_page=index, to_page=index)
-                        archive.writestr(
-                            f"page_{index + 1}.pdf",
-                            page_doc.tobytes(garbage=3, deflate=True),
-                        )
+                        for index in indices:
+                            page_doc.insert_pdf(doc, from_page=index, to_page=index)
+                        archive.writestr(filename, page_doc.tobytes(garbage=3, deflate=True))
                     finally:
                         page_doc.close()
-            return buffer.getvalue(), "application/zip", "split_pages.zip"
+            return buffer.getvalue(), "application/zip", output_name
         finally:
             doc.close()
 
@@ -785,7 +848,7 @@ def engine_transform(
         finally:
             doc.close()
 
-    if mode in ("delete_pages", "rotate_pages", "resize_pages", "insert_blank_pages"):
+    if mode in ("delete_pages", "rotate_pages", "normalize_rotation", "resize_pages", "insert_blank_pages"):
         doc = _open_pdf(data)
         try:
             if mode == "delete_pages":
@@ -810,6 +873,13 @@ def engine_transform(
                     page = doc[index]
                     page.set_rotation((page.rotation + angle) % 360)
                 filename = "pages_rotated.pdf"
+            elif mode == "normalize_rotation":
+                rotated_pages = [page for page in doc if page.rotation]
+                if not rotated_pages:
+                    raise EngineError("No pages have rotation metadata to normalize.")
+                for page in rotated_pages:
+                    page.remove_rotation()
+                filename = "rotation_normalized.pdf"
             elif mode == "resize_pages":
                 target = str(options.get("page_size", "a4")).lower()
                 if target not in STANDARD_PAGE_SIZES:
@@ -1238,6 +1308,31 @@ def engine_transform(
             doc.close()
         return full_text.encode("utf-8"), "text/plain; charset=utf-8", "extracted_text.txt"
 
+    elif mode == "to_csv":
+        doc = _open_pdf(data)
+        try:
+            output = StringIO(newline="")
+            writer = csv.writer(output, lineterminator="\n")
+            writer.writerow(("page", "block", "x0", "y0", "x1", "y1", "text", "block_type"))
+            for page_number, page in enumerate(doc, start=1):
+                for block_number, block in enumerate(page.get_text("blocks"), start=1):
+                    text = str(block[4]).strip()
+                    if not text:
+                        continue
+                    if text.lstrip().startswith(("=", "+", "-", "@")):
+                        text = "'" + text
+                    writer.writerow((
+                        page_number,
+                        block_number,
+                        *(round(float(value), 2) for value in block[:4]),
+                        text,
+                        int(block[6]) if len(block) > 6 else 0,
+                    ))
+            payload = output.getvalue().encode("utf-8-sig")
+        finally:
+            doc.close()
+        return payload, "text/csv; charset=utf-8", "document_text.csv"
+
     elif mode == "to_json":
         doc = _open_pdf(data)
         try:
@@ -1278,6 +1373,15 @@ def engine_transform(
         finally:
             doc.close()
         return full_md.encode("utf-8"), "text/markdown; charset=utf-8", "document.md"
+
+    elif mode == "repair":
+        try:
+            with pikepdf.open(BytesIO(data), attempt_recovery=True) as pdf:
+                output = BytesIO()
+                pdf.save(output, object_stream_mode=pikepdf.ObjectStreamMode.generate)
+                return output.getvalue(), "application/pdf", "repaired.pdf"
+        except Exception as exc:
+            raise EngineError(f"PDF repair could not read this document: {exc}") from exc
 
     elif mode == "linearize":
         # Fast web view linearization via pikepdf

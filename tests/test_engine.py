@@ -1,5 +1,6 @@
 import io
 import json
+import csv
 import unittest
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -284,6 +285,105 @@ class PrismEngineTests(unittest.TestCase):
         self.assertEqual(report["pages"][0]["page"], 1)
         self.assertIn("Doc1 Page 1 content", report["pages"][0]["blocks"][0]["text"])
         self.assertEqual(len(report["pages"][0]["blocks"][0]["bbox"]), 4)
+
+    def test_transform_exports_selectable_text_blocks_to_csv(self):
+        output, mime, filename = engine_transform(self.pdf1, {"mode": "to_csv"})
+        self.assertEqual((mime, filename), ("text/csv; charset=utf-8", "document_text.csv"))
+        rows = list(csv.reader(io.StringIO(output.decode("utf-8-sig"))))
+        self.assertEqual(rows[0], ["page", "block", "x0", "y0", "x1", "y1", "text", "block_type"])
+        self.assertEqual(rows[1][0:2], ["1", "1"])
+        self.assertIn("Doc1 Page 1 content", rows[1][6])
+        self.assertEqual(len(rows[1]), 8)
+
+    def test_transform_normalizes_existing_page_rotation(self):
+        source = fitz.open(stream=self.pdf1, filetype="pdf")
+        source[0].set_rotation(90)
+        rotated = source.tobytes()
+        source.close()
+
+        output, mime, filename = engine_transform(rotated, {"mode": "normalize_rotation"})
+        self.assertEqual((mime, filename), ("application/pdf", "rotation_normalized.pdf"))
+        normalized = fitz.open(stream=output, filetype="pdf")
+        self.assertEqual(normalized[0].rotation, 0)
+        self.assertGreater(normalized[0].rect.width, normalized[0].rect.height)
+        self.assertIn("Doc1 Page 1 content", normalized[0].get_text())
+        normalized.close()
+
+        with self.assertRaises(EngineError):
+            engine_transform(self.pdf1, {"mode": "normalize_rotation"})
+
+    def test_transform_repair_rewrites_valid_pdf_and_rejects_garbage(self):
+        repaired, mime, filename = engine_transform(self.pdf1, {"mode": "repair"})
+        self.assertEqual((mime, filename), ("application/pdf", "repaired.pdf"))
+        repaired_doc = fitz.open(stream=repaired, filetype="pdf")
+        self.assertEqual(repaired_doc.page_count, 3)
+        self.assertIn("Doc1 Page 2 content", repaired_doc[1].get_text())
+        repaired_doc.close()
+
+        with self.assertRaises(EngineError):
+            engine_transform(b"not a PDF file", {"mode": "repair"})
+
+    def test_transform_splits_odd_even_and_fixed_page_groups(self):
+        odd_even, mime, filename = engine_transform(self.pdf1, {"mode": "split_even_odd"})
+        self.assertEqual((mime, filename), ("application/zip", "split_even_odd.zip"))
+        with zipfile.ZipFile(io.BytesIO(odd_even)) as archive:
+            self.assertEqual(archive.namelist(), ["odd_pages.pdf", "even_pages.pdf"])
+            odd_doc = fitz.open(stream=archive.read("odd_pages.pdf"), filetype="pdf")
+            even_doc = fitz.open(stream=archive.read("even_pages.pdf"), filetype="pdf")
+            self.assertEqual(odd_doc.page_count, 2)
+            self.assertEqual(even_doc.page_count, 1)
+            self.assertIn("Doc1 Page 3 content", odd_doc[1].get_text())
+            self.assertIn("Doc1 Page 2 content", even_doc[0].get_text())
+            odd_doc.close()
+            even_doc.close()
+
+        grouped, mime, filename = engine_transform(
+            self.pdf1,
+            {"mode": "split_by_count", "pages_per_file": 2},
+        )
+        self.assertEqual((mime, filename), ("application/zip", "split_by_count.zip"))
+        with zipfile.ZipFile(io.BytesIO(grouped)) as archive:
+            self.assertEqual(archive.namelist(), ["pages_1-2.pdf", "pages_3-3.pdf"])
+            page_counts = []
+            for name in archive.namelist():
+                part = fitz.open(stream=archive.read(name), filetype="pdf")
+                page_counts.append(part.page_count)
+                part.close()
+            self.assertEqual(page_counts, [2, 1])
+
+    def test_transform_split_by_count_rejects_invalid_page_counts(self):
+        for value in (0, -1, 1.5, True, "many", 4):
+            with self.subTest(pages_per_file=value):
+                with self.assertRaises(EngineError):
+                    engine_transform(self.pdf1, {"mode": "split_by_count", "pages_per_file": value})
+
+    def test_transform_extracts_detected_tables_to_safe_csv_zip(self):
+        table_doc = fitz.open()
+        page = table_doc.new_page(width=400, height=300)
+        xs = (50, 180, 310)
+        ys = (80, 120, 160)
+        for x in xs:
+            page.draw_line((x, ys[0]), (x, ys[-1]), color=(0, 0, 0), width=1)
+        for y in ys:
+            page.draw_line((xs[0], y), (xs[-1], y), color=(0, 0, 0), width=1)
+        page.insert_text((58, 105), "Name")
+        page.insert_text((188, 105), "Amount")
+        page.insert_text((58, 145), "Ada")
+        page.insert_text((188, 145), "=1+1")
+        table_pdf = table_doc.tobytes()
+        table_doc.close()
+
+        output, mime, filename = engine_transform(table_pdf, {"mode": "extract_tables"})
+        self.assertEqual((mime, filename), ("application/zip", "extracted_tables.zip"))
+        with zipfile.ZipFile(io.BytesIO(output)) as archive:
+            self.assertEqual(archive.namelist(), ["page_1_table_1.csv"])
+            with archive.open(archive.namelist()[0]) as table_file:
+                rows = list(csv.reader(io.TextIOWrapper(table_file, encoding="utf-8-sig")))
+        self.assertEqual(rows[0], ["Name", "Amount"])
+        self.assertEqual(rows[1], ["Ada", "'=1+1"])
+
+        with self.assertRaises(EngineError):
+            engine_transform(self.pdf1, {"mode": "extract_tables"})
 
     def test_transform_to_images(self):
         # Multi-page returns zip
@@ -663,7 +763,10 @@ class PrismEngineTests(unittest.TestCase):
         capabilities = client.get("/api/engine/capabilities")
         self.assertEqual(capabilities.status_code, 200)
         capability_ids = {item["id"] for item in capabilities.json()}
-        self.assertTrue({"to-json", "add-links", "export-annotations", "to-svg"} <= capability_ids)
+        self.assertTrue({
+            "to-json", "add-links", "export-annotations", "to-svg",
+            "split-even-odd", "split-by-count", "extract-tables", "to-csv", "normalize-rotation", "repair",
+        } <= capability_ids)
 
         exported = client.post(
             "/api/v1/transform",
@@ -673,6 +776,15 @@ class PrismEngineTests(unittest.TestCase):
         self.assertEqual(exported.status_code, 200)
         self.assertEqual(exported.headers["content-type"], "application/json")
         self.assertEqual(json.loads(exported.content)["page_count"], 3)
+
+        csv_export = client.post(
+            "/api/v1/transform",
+            files={"files": ("input.pdf", self.pdf1, "application/pdf")},
+            data={"options": json.dumps({"mode": "to_csv"})},
+        )
+        self.assertEqual(csv_export.status_code, 200)
+        self.assertTrue(csv_export.headers["content-type"].startswith("text/csv"))
+        self.assertIn(b"Doc1 Page 1 content", csv_export.content)
 
         linked = client.post(
             "/api/v1/transform",
@@ -687,6 +799,25 @@ class PrismEngineTests(unittest.TestCase):
         linked_doc = fitz.open(stream=linked.content, filetype="pdf")
         self.assertEqual(linked_doc[0].get_links()[0]["uri"], "https://example.test/api")
         linked_doc.close()
+
+        split = client.post(
+            "/api/v1/transform",
+            files={"files": ("input.pdf", self.pdf1, "application/pdf")},
+            data={"options": json.dumps({"mode": "split_by_count", "pages_per_file": 2})},
+        )
+        self.assertEqual(split.status_code, 200)
+        self.assertEqual(split.headers["content-type"], "application/zip")
+        with zipfile.ZipFile(io.BytesIO(split.content)) as archive:
+            self.assertEqual(archive.namelist(), ["pages_1-2.pdf", "pages_3-3.pdf"])
+
+        odd_even = client.post(
+            "/api/v1/transform",
+            files={"files": ("input.pdf", self.pdf1, "application/pdf")},
+            data={"options": json.dumps({"mode": "split_even_odd"})},
+        )
+        self.assertEqual(odd_even.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(odd_even.content)) as archive:
+            self.assertEqual(archive.namelist(), ["odd_pages.pdf", "even_pages.pdf"])
 
     def test_transform_replaces_or_removes_searchable_text(self):
         replaced, mime, _ = engine_transform(

@@ -295,6 +295,20 @@ class PrismEngineTests(unittest.TestCase):
         self.assertIn("Doc1 Page 1 content", rows[1][6])
         self.assertEqual(len(rows[1]), 8)
 
+    def test_transform_exports_printable_html_with_escaped_text(self):
+        source = fitz.open()
+        page = source.new_page(width=320, height=240)
+        page.insert_text((32, 54), "<script>alert(1)</script>")
+        pdf_bytes = source.tobytes()
+        source.close()
+
+        output, mime, filename = engine_transform(pdf_bytes, {"mode": "to_html"})
+        html = output.decode("utf-8")
+        self.assertEqual((mime, filename), ("text/html; charset=utf-8", "document_text.html"))
+        self.assertIn('<section class="page" aria-label="Page 1"', html)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html)
+        self.assertNotIn("<script>alert(1)</script>", html)
+
     def test_transform_normalizes_existing_page_rotation(self):
         source = fitz.open(stream=self.pdf1, filetype="pdf")
         source[0].set_rotation(90)
@@ -384,6 +398,29 @@ class PrismEngineTests(unittest.TestCase):
 
         with self.assertRaises(EngineError):
             engine_transform(self.pdf1, {"mode": "extract_tables"})
+
+    def test_transform_removes_embedded_images_from_entire_pdf(self):
+        image_doc = fitz.open()
+        for _ in range(2):
+            page = image_doc.new_page(width=200, height=200)
+            page.insert_image(fitz.Rect(40, 40, 160, 160), stream=self.img1)
+        source = image_doc.tobytes()
+        image_doc.close()
+
+        output, mime, filename = engine_transform(source, {"mode": "remove_images"})
+        self.assertEqual((mime, filename), ("application/pdf", "images_removed.pdf"))
+        result = fitz.open(stream=output, filetype="pdf")
+        for page in result:
+            pixmap = page.get_pixmap(dpi=72)
+            with Image.open(io.BytesIO(pixmap.tobytes("png"))) as rendered:
+                red, green, blue = rendered.convert("RGB").getpixel((100, 100))
+                self.assertGreater(red, 240)
+                self.assertGreater(green, 240)
+                self.assertGreater(blue, 240)
+        result.close()
+
+        with self.assertRaises(EngineError):
+            engine_transform(self.pdf1, {"mode": "remove_images"})
 
     def test_transform_to_images(self):
         # Multi-page returns zip
@@ -765,7 +802,7 @@ class PrismEngineTests(unittest.TestCase):
         capability_ids = {item["id"] for item in capabilities.json()}
         self.assertTrue({
             "to-json", "add-links", "export-annotations", "to-svg",
-            "split-even-odd", "split-by-count", "extract-tables", "to-csv", "normalize-rotation", "repair",
+            "split-even-odd", "split-by-count", "extract-tables", "to-csv", "to-html", "normalize-rotation", "repair", "remove-images",
         } <= capability_ids)
 
         exported = client.post(
@@ -785,6 +822,15 @@ class PrismEngineTests(unittest.TestCase):
         self.assertEqual(csv_export.status_code, 200)
         self.assertTrue(csv_export.headers["content-type"].startswith("text/csv"))
         self.assertIn(b"Doc1 Page 1 content", csv_export.content)
+
+        html_export = client.post(
+            "/api/v1/transform",
+            files={"files": ("input.pdf", self.pdf1, "application/pdf")},
+            data={"options": json.dumps({"mode": "to_html"})},
+        )
+        self.assertEqual(html_export.status_code, 200)
+        self.assertTrue(html_export.headers["content-type"].startswith("text/html"))
+        self.assertIn(b"Doc1 Page 1 content", html_export.content)
 
         linked = client.post(
             "/api/v1/transform",

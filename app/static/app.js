@@ -84,7 +84,7 @@ function setActiveVerb(verb) {
 }
 
 const transformMode = document.getElementById("transform-mode");
-const backendOnlyModes = ["compress", "grayscale", "to_text", "to_markdown", "to_json", "to_csv", "repair", "linearize", "to_images", "to_svg", "split_pages", "split_even_odd", "split_by_count", "extract_tables", "bookmarks", "remove_bookmarks", "annotate", "fill_form", "flatten_forms", "delete_pages", "rotate_pages", "normalize_rotation", "resize_pages", "insert_blank_pages", "extract_images", "extract_attachments", "remove_attachments", "flatten_annotations", "remove_annotations", "remove_blank_pages", "crop_to_content", "split_ranges", "extract_fonts", "extract_links", "add_page_labels", "clear_page_labels", "reverse_pages", "replace_text", "remove_links", "add_attachment", "add_links", "export_annotations"];
+const backendOnlyModes = ["compress", "grayscale", "to_text", "to_markdown", "to_json", "to_csv", "to_html", "repair", "linearize", "to_images", "to_svg", "split_pages", "split_even_odd", "split_by_count", "extract_tables", "bookmarks", "remove_bookmarks", "annotate", "fill_form", "flatten_forms", "delete_pages", "rotate_pages", "normalize_rotation", "resize_pages", "insert_blank_pages", "extract_images", "remove_images", "extract_attachments", "remove_attachments", "flatten_annotations", "remove_annotations", "remove_blank_pages", "crop_to_content", "split_ranges", "extract_fonts", "extract_links", "add_page_labels", "clear_page_labels", "reverse_pages", "replace_text", "remove_links", "add_attachment", "add_links", "export_annotations"];
 function updateTransformControls() {
   const metadataMode = transformMode.value === "metadata";
   const pageMode = ["extract_pages", "split_pages", "to_images", "to_svg"].includes(transformMode.value);
@@ -1116,6 +1116,7 @@ async function executeViaBackend(startTime) {
       "text/markdown": "md",
       "text/csv": "csv",
       "text/plain": "txt",
+      "text/html": "html",
     };
     const extension = extensions[mediaType] || "pdf";
     a.download = `prism_output.${extension}`;

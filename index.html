@@ -346,8 +346,114 @@
                   <select id="compose-nup">
                     <option value="1">1 Page per Sheet (Standard)</option>
                     <option value="2">2 Pages per Sheet (Side-by-Side)</option>
+                    <option value="4">4 Pages per Sheet (2 × 2)</option>
                   </select>
                 </div>
+              </div>
+
+              <div class="control-group">
+                <label for="compose-crop-margin">Crop Margin (points, each edge)</label>
+                <div class="input-glow-wrap">
+                  <input type="number" id="compose-crop-margin" min="0" max="500" step="1" value="0">
+                </div>
+                <span class="help-text">Trims the same amount from all four edges of each page. Leave at 0 to keep the full page.</span>
+              </div>
+
+              <div class="control-group">
+                <label for="compose-watermark">Text Watermark (optional)</label>
+                <div class="input-glow-wrap">
+                  <input type="text" id="compose-watermark" maxlength="120" placeholder="e.g. DRAFT">
+                </div>
+                <span class="help-text">Adds a centered, low-opacity watermark to every output page.</span>
+              </div>
+
+              <div class="control-group">
+                <label for="compose-text-stamp">Custom text stamp (optional)</label>
+                <div class="input-glow-wrap"><input type="text" id="compose-text-stamp" maxlength="256" placeholder="e.g. APPROVED"></div>
+                <label for="compose-text-stamp-anchor">Text stamp position</label>
+                <div class="select-glow-wrap">
+                  <select id="compose-text-stamp-anchor">
+                    <option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option>
+                    <option value="top-right">Top right</option><option value="top-left">Top left</option><option value="center">Center</option>
+                  </select>
+                </div>
+                <label for="compose-text-stamp-size">Text stamp size</label>
+                <div class="input-glow-wrap"><input type="number" id="compose-text-stamp-size" min="6" max="96" step="1" value="16"></div>
+                <label for="compose-text-stamp-color">Text stamp color</label>
+                <input type="color" id="compose-text-stamp-color" value="#1f2937">
+              </div>
+
+              <div class="control-group">
+                <label for="compose-image-stamp">Image stamp (PNG/JPEG, optional)</label>
+                <input type="file" id="compose-image-stamp" accept="image/png,image/jpeg">
+                <label for="compose-image-stamp-anchor">Image stamp position</label>
+                <div class="select-glow-wrap">
+                  <select id="compose-image-stamp-anchor">
+                    <option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option>
+                    <option value="top-right">Top right</option><option value="top-left">Top left</option><option value="center">Center</option>
+                  </select>
+                </div>
+                <label for="compose-image-stamp-width">Image width (% of page)</label>
+                <div class="input-glow-wrap"><input type="number" id="compose-image-stamp-width" min="5" max="80" step="1" value="20"></div>
+                <span class="help-text">Applies the selected stamp to every output page. Images are limited to 10 MiB and PNG/JPEG formats.</span>
+              </div>
+
+              <div class="control-group">
+                <label for="compose-bates-prefix">Bates numbering prefix / suffix</label>
+                <div class="input-glow-wrap"><input type="text" id="compose-bates-prefix" maxlength="64" placeholder="Prefix, e.g. CASE-"></div>
+                <div class="input-glow-wrap"><input type="text" id="compose-bates-suffix" maxlength="64" placeholder="Suffix (optional)"></div>
+                <label for="compose-bates-start">Starting number and zero-padding digits</label>
+                <div class="input-glow-wrap"><input type="number" id="compose-bates-start" min="0" max="999999999999" step="1" value="1"></div>
+                <div class="input-glow-wrap"><input type="number" id="compose-bates-digits" min="1" max="12" step="1" value="6"></div>
+                <label for="compose-bates-pages">Pages to number (blank means all)</label>
+                <div class="input-glow-wrap"><input type="text" id="compose-bates-pages" placeholder="e.g. 1-10, 15"></div>
+              </div>
+
+              <div class="control-group">
+                <label for="compose-page-border">Page border</label>
+                <input type="color" id="compose-page-border-color" value="#1f2937">
+                <div class="input-glow-wrap"><input type="number" id="compose-page-border-width" min="0.25" max="20" step="0.25" value="1"></div>
+                <label><input type="checkbox" id="compose-page-border-enabled"> Draw a border around each page</label>
+              </div>
+
+              <div class="control-group">
+                <label for="compose-page-background">Page background color (local engine)</label>
+                <input type="color" id="compose-page-background" value="#ffffff">
+                <label><input type="checkbox" id="compose-page-background-enabled"> Replace page background color</label>
+                <span class="help-text">This paints a solid page background beneath content and requires the local processing engine.</span>
+              </div>
+              <div class="control-group">
+                <label><input type="checkbox" id="compose-bates-enabled"> Add Bates numbering</label>
+                <span class="help-text">Bates numbers appear at the bottom right and may be limited to selected pages; numbering increments by output page position.</span>
+              </div>
+
+              <div class="control-group">
+                <label><input type="checkbox" id="compose-page-numbers"> Add sequential page numbers</label>
+                <span class="help-text">Numbers the final output pages as “page / total”.</span>
+              </div>
+
+              <div class="control-group">
+                <label for="compose-header-text">Header template (optional)</label>
+                <div class="input-glow-wrap">
+                  <input type="text" id="compose-header-text" maxlength="512" placeholder="e.g. Report — {page} of {pages}">
+                </div>
+                <label for="compose-header-align">Header alignment</label>
+                <div class="select-glow-wrap">
+                  <select id="compose-header-align">
+                    <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+                  </select>
+                </div>
+                <label for="compose-footer-text">Footer template (optional)</label>
+                <div class="input-glow-wrap">
+                  <input type="text" id="compose-footer-text" maxlength="512" placeholder="e.g. Internal • {page}/{pages}">
+                </div>
+                <label for="compose-footer-align">Footer alignment</label>
+                <div class="select-glow-wrap">
+                  <select id="compose-footer-align">
+                    <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+                  </select>
+                </div>
+                <span class="help-text">Use {page} and {pages} to insert the current page and total page count.</span>
               </div>
             </div>
 
@@ -361,6 +467,40 @@
                     <option value="grayscale">Monochrome / Grayscale Conversion</option>
                     <option value="to_text">Extract Structured Text</option>
                     <option value="to_markdown">Export as Markdown Document</option>
+                    <option value="to_json">Export Text Blocks as JSON</option>
+                    <option value="metadata">Edit Document Metadata</option>
+                    <option value="extract_pages">Extract Selected Pages</option>
+                    <option value="split_pages">Split Into Single-Page PDFs (ZIP)</option>
+                    <option value="to_images">Convert PDF to Images</option>
+                    <option value="to_svg">Export Pages as Vector SVG</option>
+                    <option value="linearize">Optimize for Web Viewing</option>
+                    <option value="bookmarks">Add PDF Bookmarks</option>
+                    <option value="annotate">Annotate Matching Text</option>
+                    <option value="fill_form">Fill PDF Text Form Fields</option>
+                    <option value="flatten_forms">Flatten Interactive Form Fields</option>
+                    <option value="delete_pages">Delete Selected Pages</option>
+                    <option value="rotate_pages">Rotate Selected Pages</option>
+                    <option value="resize_pages">Resize Pages to Standard</option>
+                    <option value="insert_blank_pages">Insert Blank Pages</option>
+                    <option value="extract_images">Extract Embedded Images (ZIP)</option>
+                    <option value="extract_attachments">Extract Attachments (ZIP)</option>
+                    <option value="remove_attachments">Remove Attachments</option>
+                    <option value="flatten_annotations">Flatten Annotations</option>
+                    <option value="remove_annotations">Remove Annotations</option>
+                    <option value="remove_blank_pages">Remove Blank Pages</option>
+                    <option value="crop_to_content">Crop Pages to Content</option>
+                    <option value="split_ranges">Split Into Custom Ranges (ZIP)</option>
+                    <option value="extract_fonts">Extract Embedded Fonts (ZIP)</option>
+                    <option value="extract_links">Export Links as JSON</option>
+                    <option value="add_page_labels">Add Page Labels</option>
+                    <option value="clear_page_labels">Clear Custom Page Labels</option>
+                    <option value="reverse_pages">Reverse Page Order</option>
+                    <option value="replace_text">Replace or Remove Matching Text</option>
+                    <option value="remove_links">Remove Hyperlinks</option>
+                    <option value="add_attachment">Attach a File to PDF</option>
+                    <option value="remove_bookmarks">Remove PDF Bookmarks</option>
+                    <option value="add_links">Add Hyperlinks to Page Regions</option>
+                    <option value="export_annotations">Export Annotation Data as JSON</option>
                   </select>
                 </div>
               </div>
@@ -375,6 +515,111 @@
                   </select>
                 </div>
               </div>
+
+              <div class="control-group" id="grp-metadata-fields" style="display: none;">
+                <label for="metadata-title">Title</label>
+                <div class="input-glow-wrap"><input type="text" id="metadata-title" maxlength="512" placeholder="Leave blank to keep current title"></div>
+                <label for="metadata-author">Author</label>
+                <div class="input-glow-wrap"><input type="text" id="metadata-author" maxlength="512" placeholder="Leave blank to keep current author"></div>
+                <label for="metadata-subject">Subject</label>
+                <div class="input-glow-wrap"><input type="text" id="metadata-subject" maxlength="512" placeholder="Leave blank to keep current subject"></div>
+                <label for="metadata-keywords">Keywords</label>
+                <div class="input-glow-wrap"><input type="text" id="metadata-keywords" maxlength="512" placeholder="Comma-separated keywords"></div>
+                <label for="metadata-creator">Creator</label>
+                <div class="input-glow-wrap"><input type="text" id="metadata-creator" maxlength="512" placeholder="Leave blank to keep current creator"></div>
+                <span class="help-text">Only non-empty fields are changed; existing page content is preserved.</span>
+              </div>
+              <div class="control-group" id="grp-page-selection" style="display: none;">
+                <label for="transform-page-selection">Page selection</label>
+                <div class="input-glow-wrap"><input type="text" id="transform-page-selection" placeholder="e.g. 1-3, 5"></div>
+                <span class="help-text">Enter page numbers/ranges. A blank selection uses all pages. Splitting creates one PDF per page; raster images use the chosen resolution, while SVG preserves vector content.</span>
+              </div>
+              <div class="control-group" id="grp-raster-options" style="display: none;">
+                <label for="transform-image-format">Image format</label>
+                <div class="select-glow-wrap">
+                  <select id="transform-image-format"><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option><option value="tiff">TIFF</option></select>
+                </div>
+                <label for="transform-dpi">Resolution (DPI)</label>
+                <div class="input-glow-wrap"><input type="number" id="transform-dpi" min="36" max="600" step="1" value="150"></div>
+                <span class="help-text">PDF rendering and grayscale conversion require the local processing engine. Resolution is limited to 36–600 DPI.</span>
+              </div>
+              <div class="control-group" id="grp-bookmarks" style="display: none;">
+                <label for="transform-bookmarks">Bookmark entries (one per line)</label>
+                <div class="input-glow-wrap">
+                  <textarea id="transform-bookmarks" rows="6" placeholder="Introduction | 1&#10;Overview | 2&#10;Details | 3 | 2"></textarea>
+                </div>
+                <span class="help-text">Format: title | page number | nesting level (optional, 1–3). Requires the local processing engine.</span>
+              </div>
+              <div class="control-group" id="grp-annotations" style="display: none;">
+                <label for="transform-annotation-type">Annotation style</label>
+                <div class="select-glow-wrap">
+                  <select id="transform-annotation-type">
+                    <option value="highlight">Highlight matches</option>
+                    <option value="underline">Underline matches</option>
+                    <option value="strikeout">Strike through matches</option>
+                    <option value="note">Attach a note to matches</option>
+                  </select>
+                </div>
+                <label for="transform-annotation-terms">Text to find (comma-separated)</label>
+                <div class="input-glow-wrap"><input type="text" id="transform-annotation-terms" maxlength="4000" placeholder="e.g. review, confidential"></div>
+                <label for="transform-annotation-note">Note text (for note annotations)</label>
+                <div class="input-glow-wrap"><textarea id="transform-annotation-note" rows="3" maxlength="2000" placeholder="Add a comment to each matching occurrence"></textarea></div>
+                <span class="help-text">Searches selectable PDF text; supports up to 100 terms and 1000 annotations. Requires the local processing engine.</span>
+              </div>
+              <div class="control-group" id="grp-form-fields" style="display: none;">
+                <label for="transform-form-fields">Text field values (JSON object)</label>
+                <div class="input-glow-wrap"><textarea id="transform-form-fields" rows="6" placeholder='{"Full name":"Ada Lovelace","Reference":"A-104"}'></textarea></div>
+                <span class="help-text">Use exact PDF text field names. Only text fields are filled; interactive choices and signatures are not modified. Requires the local processing engine.</span>
+              </div>
+              <div class="control-group" id="grp-page-tools" style="display: none;">
+                <label for="transform-page-tools-selection">Pages</label>
+                <div class="input-glow-wrap"><input type="text" id="transform-page-tools-selection" placeholder="e.g. 1-3, 5"></div>
+                <label for="transform-page-angle">Rotation angle</label>
+                <div class="select-glow-wrap">
+                  <select id="transform-page-angle"><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">270° clockwise</option></select>
+                </div>
+                <label for="transform-page-size">Target size</label>
+                <div class="select-glow-wrap">
+                  <select id="transform-page-size"><option value="a4">A4</option><option value="letter">Letter</option><option value="legal">Legal</option></select>
+                </div>
+                <label for="transform-blank-positions">Insert after page numbers</label>
+                <div class="input-glow-wrap"><input type="text" id="transform-blank-positions" placeholder="e.g. 0, 2, 5 (0 inserts at start)"></div>
+                <span class="help-text">Enter pages for delete/rotate, or insertion boundaries for blank pages. Resizing keeps page orientation and fits content proportionally.</span>
+              </div>
+              <div class="control-group" id="grp-split-ranges" style="display: none;">
+                <label for="transform-split-ranges">Page ranges (one per line)</label>
+                <div class="input-glow-wrap"><textarea id="transform-split-ranges" rows="4" placeholder="1-3&#10;4-6&#10;7, 9"></textarea></div>
+                <span class="help-text">Each line becomes a separate PDF in the ZIP archive.</span>
+              </div>
+              <div class="control-group" id="grp-content-crop" style="display: none;">
+                <label for="transform-content-margin">Padding around page content (points)</label>
+                <div class="input-glow-wrap"><input type="number" id="transform-content-margin" min="0" max="300" step="1" value="18"></div>
+              </div>
+              <div class="control-group" id="grp-page-labels" style="display: none;">
+                <label for="transform-label-style">Label numbering style</label>
+                <div class="select-glow-wrap"><select id="transform-label-style"><option value="D">1, 2, 3</option><option value="r">i, ii, iii</option><option value="R">I, II, III</option><option value="a">a, b, c</option><option value="A">A, B, C</option></select></div>
+                <label for="transform-label-prefix">Prefix (optional)</label>
+                <div class="input-glow-wrap"><input type="text" id="transform-label-prefix" maxlength="64" placeholder="e.g. Appendix-"></div>
+                <label for="transform-label-start">First displayed number</label>
+                <div class="input-glow-wrap"><input type="number" id="transform-label-start" min="1" step="1" value="1"></div>
+              </div>
+              <div class="control-group" id="grp-replace-text" style="display: none;">
+                <label for="transform-replace-terms">Text to find (comma-separated)</label>
+                <div class="input-glow-wrap"><input type="text" id="transform-replace-terms" maxlength="4000" placeholder="e.g. draft, pending"></div>
+                <label for="transform-replacement">Replacement text (blank removes matches)</label>
+                <div class="input-glow-wrap"><input type="text" id="transform-replacement" maxlength="200" placeholder="e.g. final"></div>
+                <span class="help-text">Works on selectable text only; replacement uses a simple font and white background, so inspect layout carefully. Scanned pages are not OCR-processed.</span>
+              </div>
+              <div class="control-group" id="grp-attachment" style="display: none;">
+                <label for="transform-attachment-file">File to attach (max 10 MiB)</label>
+                <input type="file" id="transform-attachment-file">
+              </div>
+              <div class="control-group" id="grp-links" style="display: none;">
+                <label for="transform-links-json">Link definitions (JSON array)</label>
+                <div class="input-glow-wrap"><textarea id="transform-links-json" rows="6" placeholder='[{"page":1,"uri":"https://example.com","rect":[50,80,180,110]}]'></textarea></div>
+                <span class="help-text">Coordinates are PDF points from the page's top-left: [x0, y0, x1, y1]. Link schemes: http, https, mailto.</span>
+              </div>
+              <p class="help-text">Compression, grayscale, text/Markdown export, raster/vector conversion, web optimization, annotations, forms, page editing, and embedded-content workflows require the local processing engine.</p>
             </div>
 
             <!-- PANEL: PROTECT -->
@@ -385,7 +630,9 @@
                   <select id="protect-mode">
                     <option value="encrypt">AES-256 Document Encryption</option>
                     <option value="decrypt">Remove Password Protection</option>
-                    <option value="sanitize">Scrub Private Metadata & XML</option>
+                    <option value="sanitize">Remove Metadata & Active Content</option>
+                    <option value="redact">Permanently Redact Text</option>
+                    <option value="sign">Digitally Sign with PKCS#12</option>
                   </select>
                 </div>
               </div>
@@ -395,8 +642,29 @@
                 <div class="input-glow-wrap">
                   <input type="password" id="protect-password" placeholder="Enter secure password...">
                 </div>
-                <span class="help-text">Applied client-side with AES-256 encryption.</span>
+                <span class="help-text" id="protect-password-help">Used for encryption or to unlock the source PDF.</span>
               </div>
+
+              <div class="control-group" id="grp-encryption-permissions" style="display: none;">
+                <label><input type="checkbox" id="protect-allow-printing" checked> Allow printing</label>
+                <label><input type="checkbox" id="protect-allow-copying" checked> Allow copying</label>
+                <span class="help-text">Permissions are advisory PDF reader restrictions, not a substitute for access control.</span>
+              </div>
+
+              <div class="control-group" id="grp-sign-certificate" style="display: none;">
+                <label for="protect-certificate">PKCS#12 certificate (.p12/.pfx)</label>
+                <input type="file" id="protect-certificate" accept=".p12,.pfx,application/x-pkcs12">
+                <span class="help-text">The certificate is sent only to the configured local engine for signing. It is not uploaded to a remote service by this app.</span>
+              </div>
+
+              <div class="control-group" id="grp-redact-terms" style="display: none;">
+                <label for="protect-redact-terms">Text to redact</label>
+                <div class="input-glow-wrap">
+                  <textarea id="protect-redact-terms" rows="4" placeholder="Enter terms separated by commas"></textarea>
+                </div>
+                <span class="help-text">Matching text is removed and covered in the PDF. Requires the local processing engine; verify the exported document before sharing.</span>
+              </div>
+              <p class="help-text">All Protect operations require the local processing engine. Encryption permission flags are advisory, not a substitute for access control.</p>
             </div>
 
             <!-- PANEL: INSPECT -->
@@ -410,7 +678,7 @@
 
             <!-- PANEL: PIPELINE -->
             <div id="panel-pipeline" class="verb-panel">
-              <p class="panel-desc">Atomic recipe execution: run multiple operations in a single zero-disk pass.</p>
+              <p class="panel-desc">Run a fixed local-engine recipe in memory: compose pages on A4 sheets, compact PDF structure losslessly, then sanitize metadata and active content.</p>
               <div class="pipeline-steps" id="pipeline-steps-list">
                 <div class="recipe-step">
                   <span class="step-num">1</span>

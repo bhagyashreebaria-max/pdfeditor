@@ -1,9 +1,11 @@
 import io
 import json
 import csv
+import random
 import unittest
 import zipfile
 from datetime import datetime, timedelta, timezone
+from xml.etree import ElementTree as ET
 
 import pymupdf as fitz
 import pikepdf
@@ -11,13 +13,14 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-from PIL import Image
+from PIL import Image, ImageChops
 from fastapi.testclient import TestClient
 from pyhanko.pdf_utils.reader import PdfFileReader
 
 from app.engine import (
     EngineError,
     engine_compose,
+    engine_batch,
     engine_inspect,
     engine_pipeline,
     engine_protect,
@@ -99,6 +102,38 @@ class PrismEngineTests(unittest.TestCase):
         self.assertAlmostEqual(img_page.rect.width, 595.28, delta=1.0)
         self.assertAlmostEqual(img_page.rect.height, 841.89, delta=1.0)
         doc.close()
+
+    def test_compose_generates_qr_code_stamp(self):
+        output, mime, filename = engine_compose(
+            [("doc1.pdf", self.pdf1)],
+            {"qr_stamp": {"text": "https://example.test/receipt", "anchor": "top-right", "width_percent": 18}},
+        )
+        self.assertEqual((mime, filename), ("application/pdf", "composed.pdf"))
+        result = fitz.open(stream=output, filetype="pdf")
+        for page in result:
+            image_xrefs = {image[0] for image in page.get_images(full=True)}
+            self.assertTrue(image_xrefs)
+        qr_image = result.extract_image(next(iter(image_xrefs)))
+        self.assertEqual(qr_image["ext"], "png")
+        result.close()
+
+        response = TestClient(app).post(
+            "/api/v1/compose",
+            files={"files": ("input.pdf", self.pdf1, "application/pdf")},
+            data={"plan": json.dumps({"qr_stamp": {"text": "API QR test"}})},
+        )
+        self.assertEqual(response.status_code, 200)
+
+        with self.assertRaises(EngineError):
+            engine_compose([("doc1.pdf", self.pdf1)], {"qr_stamp": {"text": "   "}})
+        with self.assertRaises(EngineError):
+            engine_compose(
+                [("doc1.pdf", self.pdf1)],
+                {
+                    "image_stamp": {"data": self.img1},
+                    "qr_stamp": {"text": "https://example.test"},
+                },
+            )
 
     def test_compose_reverse_and_nup(self):
         out_bytes, mime, name = engine_compose(
@@ -308,6 +343,232 @@ class PrismEngineTests(unittest.TestCase):
         self.assertIn('<section class="page" aria-label="Page 1"', html)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html)
         self.assertNotIn("<script>alert(1)</script>", html)
+
+    def test_transform_exports_xml_and_rtf_text(self):
+        source = fitz.open()
+        page = source.new_page(width=320, height=240)
+        page.insert_text((32, 54), "Café {Report}\\Final")
+        pdf_bytes = source.tobytes()
+        source.close()
+
+        xml_output, xml_mime, xml_name = engine_transform(pdf_bytes, {"mode": "to_xml"})
+        root = ET.fromstring(xml_output)
+        self.assertEqual((xml_mime, xml_name), ("application/xml; charset=utf-8", "document_text.xml"))
+        self.assertEqual(root.findtext("./page/block"), "Café {Report}\\Final")
+
+        rtf_output, rtf_mime, rtf_name = engine_transform(pdf_bytes, {"mode": "to_rtf"})
+        self.assertEqual((rtf_mime, rtf_name), ("application/rtf", "document_text.rtf"))
+        self.assertIn(b"\\u233?", rtf_output)
+        self.assertIn(b"\\{Report\\}", rtf_output)
+        self.assertIn(b"\\\\Final", rtf_output)
+
+    def test_transform_auto_rename_uses_a_sanitized_title(self):
+        source = fitz.open(stream=self.pdf1, filetype="pdf")
+        source.set_metadata({"title": "../Annual: Résumé"})
+        pdf_bytes = source.tobytes()
+        source.close()
+
+        renamed, mime, filename = engine_transform(pdf_bytes, {"mode": "auto_rename"})
+        self.assertEqual(mime, "application/pdf")
+        self.assertEqual(renamed, pdf_bytes)
+        self.assertTrue(filename.endswith(".pdf"))
+        self.assertNotIn("/", filename)
+        self.assertNotIn("..", filename)
+
+    def test_transform_reports_javascript_without_executing_it(self):
+        source = pikepdf.Pdf.open(io.BytesIO(self.pdf1))
+        source.Root.OpenAction = pikepdf.Dictionary({
+            "/S": pikepdf.Name("/JavaScript"),
+            "/JS": pikepdf.String("app.alert('inspect only');"),
+        })
+        payload = io.BytesIO()
+        source.save(payload)
+        source.close()
+
+        output, mime, filename = engine_transform(payload.getvalue(), {"mode": "show_javascript"})
+        report = json.loads(output)
+        self.assertEqual((mime, filename), ("application/json", "javascript_report.json"))
+        self.assertEqual(report["script_count"], 1)
+        self.assertFalse(report["executed"])
+        self.assertEqual(report["scripts"][0]["code"], "app.alert('inspect only');")
+
+    def test_transform_combines_pages_into_single_tall_page(self):
+        output, mime, filename = engine_transform(self.pdf1, {"mode": "to_single_page"})
+        self.assertEqual((mime, filename), ("application/pdf", "single_page.pdf"))
+        result = fitz.open(stream=output, filetype="pdf")
+        self.assertEqual(result.page_count, 1)
+        self.assertGreater(result[0].rect.height, 3 * 841)
+        self.assertAlmostEqual(result[0].rect.width, 595.28, delta=0.1)
+        result.close()
+
+    def test_transform_splits_on_selectable_section_markers(self):
+        source = fitz.open()
+        for text in ("Introduction", "Section Alpha", "Alpha detail", "Section Beta", "Beta detail"):
+            page = source.new_page(width=320, height=240)
+            page.insert_text((32, 54), text)
+        pdf_bytes = source.tobytes()
+        source.close()
+
+        output, mime, filename = engine_transform(
+            pdf_bytes,
+            {"mode": "split_by_text", "marker_text": "section"},
+        )
+        self.assertEqual((mime, filename), ("application/zip", "split_by_sections.zip"))
+        with zipfile.ZipFile(io.BytesIO(output)) as archive:
+            parts = archive.namelist()
+            self.assertEqual(len(parts), 3)
+            self.assertEqual(parts[0], "section_1_pages_1-1.pdf")
+            self.assertEqual(parts[1], "section_2_pages_2-3.pdf")
+            self.assertEqual(parts[2], "section_3_pages_4-5.pdf")
+
+    def test_transform_splits_pdfs_under_a_maximum_size(self):
+        source = fitz.open()
+        for page_number in range(8):
+            pixels = random.Random(page_number).randbytes(512 * 512 * 3)
+            image = Image.frombytes("RGB", (512, 512), pixels)
+            image_buffer = io.BytesIO()
+            image.save(image_buffer, format="JPEG", quality=90)
+            page = source.new_page(width=512, height=512)
+            page.insert_image(page.rect, stream=image_buffer.getvalue())
+        pdf_bytes = source.tobytes()
+        source.close()
+
+        output, mime, filename = engine_transform(
+            pdf_bytes,
+            {"mode": "split_by_size", "max_size_mb": 1},
+        )
+        self.assertEqual((mime, filename), ("application/zip", "split_by_size.zip"))
+        with zipfile.ZipFile(io.BytesIO(output)) as archive:
+            self.assertGreater(len(archive.namelist()), 1)
+            total_pages = 0
+            for name in archive.namelist():
+                part = archive.read(name)
+                self.assertLessEqual(len(part), 1024 * 1024)
+                pdf_part = fitz.open(stream=part, filetype="pdf")
+                total_pages += pdf_part.page_count
+                pdf_part.close()
+        self.assertEqual(total_pages, 8)
+
+    def test_transform_imposes_booklet_sheets_and_pads_to_four_pages(self):
+        output, mime, filename = engine_transform(self.pdf1, {"mode": "booklet"})
+        self.assertEqual((mime, filename), ("application/pdf", "booklet.pdf"))
+        result = fitz.open(stream=output, filetype="pdf")
+        self.assertEqual(result.page_count, 2)
+        self.assertGreater(result[0].rect.width, result[0].rect.height)
+        result.close()
+
+    def test_transform_adjusts_rasterized_page_colors(self):
+        output, mime, filename = engine_transform(
+            self.pdf1,
+            {"mode": "adjust_colors", "brightness": 1.1, "contrast": 1.2, "saturation": 0.8, "dpi": 72},
+        )
+        self.assertEqual((mime, filename), ("application/pdf", "color_adjusted.pdf"))
+        result = fitz.open(stream=output, filetype="pdf")
+        self.assertEqual(result.page_count, 3)
+        self.assertEqual(result[0].get_text().strip(), "")
+        self.assertTrue(result[0].get_images())
+        result.close()
+
+    def test_transform_exports_pdf_as_cbz(self):
+        cbz_bytes, mime, name = engine_transform(self.pdf1, {"mode": "to_cbz", "dpi": 72})
+
+        self.assertEqual((mime, name), ("application/zip", "comic.cbz"))
+        with zipfile.ZipFile(io.BytesIO(cbz_bytes)) as archive:
+            self.assertEqual(archive.namelist(), ["page_0001.jpg", "page_0002.jpg", "page_0003.jpg"])
+            with Image.open(io.BytesIO(archive.read("page_0001.jpg"))) as first_page:
+                self.assertEqual(first_page.format, "JPEG")
+
+    def test_transform_imports_cbz_images_in_natural_order(self):
+        cbz_buffer = io.BytesIO()
+        with zipfile.ZipFile(cbz_buffer, "w") as archive:
+            archive.writestr("page10.png", _create_test_image(20, 30, "red"))
+            archive.writestr("page2.png", _create_test_image(20, 30, "blue"))
+            archive.writestr("01.png", _create_test_image(20, 30, "green"))
+
+        pdf_bytes, mime, name = engine_transform(
+            cbz_buffer.getvalue(), {"mode": "from_cbz", "dpi": 72}
+        )
+
+        self.assertEqual((mime, name), ("application/pdf", "comic.pdf"))
+        result = fitz.open(stream=pdf_bytes, filetype="pdf")
+        self.assertEqual(result.page_count, 3)
+        first_pixmap = result[0].get_pixmap()
+        first_image = Image.frombytes("RGB", (first_pixmap.width, first_pixmap.height), first_pixmap.samples)
+        self.assertEqual(first_image.getpixel((10, 10)), (0, 128, 0))
+        second_pixmap = result[1].get_pixmap()
+        second_image = Image.frombytes("RGB", (second_pixmap.width, second_pixmap.height), second_pixmap.samples)
+        self.assertEqual(second_image.getpixel((10, 10)), (0, 0, 255))
+        result.close()
+
+    def test_transform_rejects_invalid_cbz_archives(self):
+        with self.assertRaisesRegex(EngineError, "Invalid CBZ archive"):
+            engine_transform(b"not a zip file", {"mode": "from_cbz"})
+        for dpi in (35, 301, 72.5, True):
+            with self.subTest(dpi=dpi):
+                with self.assertRaises(EngineError):
+                    engine_transform(self.pdf1, {"mode": "to_cbz", "dpi": dpi})
+
+    def test_cbz_conversions_have_no_fixed_page_count_ceiling(self):
+        source = fitz.open()
+        for _ in range(1001):
+            source.new_page(width=20, height=20)
+        many_page_pdf = source.tobytes()
+        source.close()
+
+        cbz_bytes, _, _ = engine_transform(many_page_pdf, {"mode": "to_cbz", "dpi": 36})
+        with zipfile.ZipFile(io.BytesIO(cbz_bytes)) as archive:
+            self.assertEqual(len([name for name in archive.namelist() if name.endswith(".jpg")]), 1001)
+
+        cbz_buffer = io.BytesIO()
+        image_bytes = _create_test_image(1, 1)
+        with zipfile.ZipFile(cbz_buffer, "w") as archive:
+            for page_number in range(1001):
+                archive.writestr(f"page_{page_number + 1:04d}.png", image_bytes)
+        imported_pdf, _, _ = engine_transform(cbz_buffer.getvalue(), {"mode": "from_cbz", "dpi": 72})
+        result = fitz.open(stream=imported_pdf, filetype="pdf")
+        self.assertEqual(result.page_count, 1001)
+        result.close()
+
+    def test_transform_overlays_matching_pdf_pages(self):
+        overlay_doc = fitz.open()
+        for page_number in range(3):
+            page = overlay_doc.new_page(width=595.28, height=841.89)
+            page.draw_rect(fitz.Rect(20, 20, 80, 80), fill=(1, 0, 0))
+        overlay_bytes = overlay_doc.tobytes()
+        overlay_doc.close()
+
+        output, mime, filename = engine_transform(
+            self.pdf1,
+            {"mode": "overlay"},
+            secondary_data=overlay_bytes,
+        )
+        self.assertEqual((mime, filename), ("application/pdf", "overlay.pdf"))
+        result = fitz.open(stream=output, filetype="pdf")
+        self.assertEqual(result.page_count, 3)
+        self.assertTrue(result[0].get_text().strip())
+        base_doc = fitz.open(stream=self.pdf1, filetype="pdf")
+        base_pix = base_doc[0].get_pixmap(dpi=72, alpha=False)
+        result_pix = result[0].get_pixmap(dpi=72, alpha=False)
+        base_image = Image.frombytes("RGB", (base_pix.width, base_pix.height), base_pix.samples)
+        result_image = Image.frombytes("RGB", (result_pix.width, result_pix.height), result_pix.samples)
+        self.assertGreater(sum(ImageChops.difference(base_image, result_image).convert("L").histogram()[1:]), 0)
+        base_doc.close()
+        result.close()
+
+        with self.assertRaises(EngineError):
+            engine_transform(self.pdf1, {"mode": "overlay"})
+        with self.assertRaises(EngineError):
+            engine_transform(self.pdf1, {"mode": "overlay"}, secondary_data=self.pdf2)
+
+    def test_inspect_reports_visual_pdf_differences(self):
+        identical = engine_inspect(self.pdf1, self.pdf1)
+        visual = identical["visual_comparison"]
+        self.assertEqual(visual["compared_pages"], 3)
+        self.assertEqual(visual["rasterized_page_differences"][0]["changed_pixel_percent"], 0)
+
+        different = engine_inspect(self.pdf1, self.pdf2)["visual_comparison"]
+        self.assertFalse(different["page_counts_match"])
+        self.assertGreater(different["rasterized_page_differences"][0]["changed_pixel_percent"], 0)
 
     def test_transform_normalizes_existing_page_rotation(self):
         source = fitz.open(stream=self.pdf1, filetype="pdf")
@@ -803,6 +1064,8 @@ class PrismEngineTests(unittest.TestCase):
         self.assertTrue({
             "to-json", "add-links", "export-annotations", "to-svg",
             "split-even-odd", "split-by-count", "extract-tables", "to-csv", "to-html", "normalize-rotation", "repair", "remove-images",
+            "to-xml", "to-rtf", "adjust-colors", "overlay", "booklet", "to-single-page",
+            "qr-stamp", "split-by-size", "split-by-text", "auto-rename", "validate-signatures", "show-javascript",
         } <= capability_ids)
 
         exported = client.post(
@@ -831,6 +1094,17 @@ class PrismEngineTests(unittest.TestCase):
         self.assertEqual(html_export.status_code, 200)
         self.assertTrue(html_export.headers["content-type"].startswith("text/html"))
         self.assertIn(b"Doc1 Page 1 content", html_export.content)
+
+        overlay_export = client.post(
+            "/api/v1/transform",
+            files=[
+                ("files", ("base.pdf", self.pdf1, "application/pdf")),
+                ("files", ("overlay.pdf", self.pdf1, "application/pdf")),
+            ],
+            data={"options": json.dumps({"mode": "overlay"})},
+        )
+        self.assertEqual(overlay_export.status_code, 200)
+        self.assertTrue(overlay_export.headers["content-type"].startswith("application/pdf"))
 
         linked = client.post(
             "/api/v1/transform",
@@ -1268,6 +1542,73 @@ class PrismEngineTests(unittest.TestCase):
                 with self.assertRaises(EngineError):
                     engine_protect(self.pdf1, {"mode": "redact", "redact_terms": terms})
 
+    def test_protect_regex_redact_removes_matching_selectable_text(self):
+        red_bytes, mime, name = engine_protect(
+            self.pdf1,
+            {"mode": "regex_redact", "regex_patterns": [r"Doc\d\s+Page\s+1"]},
+        )
+        self.assertEqual((mime, name), ("application/pdf", "regex_redacted.pdf"))
+        result = fitz.open(stream=red_bytes, filetype="pdf")
+        self.assertNotIn("Doc1 Page 1", result[0].get_text())
+        result.close()
+
+    def test_protect_regex_redact_rejects_invalid_or_unmatched_patterns(self):
+        for patterns in ([], ["("], ["missing text"]):
+            with self.subTest(patterns=patterns):
+                with self.assertRaises(EngineError):
+                    engine_protect(self.pdf1, {"mode": "regex_redact", "regex_patterns": patterns})
+
+    def test_protect_manual_redact_removes_content_in_page_region(self):
+        source = fitz.open(stream=self.pdf1, filetype="pdf")
+        rect = source[0].search_for("Doc1 Page 1")[0]
+        source.close()
+        redactions = [{"page": 1, "rect": [rect.x0, rect.y0, rect.x1, rect.y1]}]
+
+        red_bytes, mime, name = engine_protect(
+            self.pdf1, {"mode": "manual_redact", "redactions": redactions}
+        )
+
+        self.assertEqual((mime, name), ("application/pdf", "manual_redacted.pdf"))
+        result = fitz.open(stream=red_bytes, filetype="pdf")
+        self.assertNotIn("Doc1 Page 1", result[0].get_text())
+        result.close()
+
+    def test_protect_manual_redact_rejects_invalid_regions(self):
+        invalid_redactions = (
+            [{"page": 0, "rect": [1, 1, 10, 10]}],
+            [{"page": 1, "rect": [1, 1, float("inf"), 10]}],
+            [{"page": 1, "rect": [-1, 1, 10, 10]}],
+            [{"page": 1, "rect": [5, 5, 5, 10]}],
+            [{"page": 1, "rect": [True, 1, 10, 10]}],
+            [{"page": 1, "rect": ["1", 1, 10, 10]}],
+        )
+        for redactions in invalid_redactions:
+            with self.subTest(redactions=redactions):
+                with self.assertRaises(EngineError):
+                    engine_protect(self.pdf1, {"mode": "manual_redact", "redactions": redactions})
+
+    def test_protect_manual_redact_via_api(self):
+        source = fitz.open(stream=self.pdf1, filetype="pdf")
+        rect = source[0].search_for("Doc1 Page 1")[0]
+        source.close()
+        client = TestClient(app)
+        response = client.post(
+            "/api/v1/protect",
+            files={"files": ("input.pdf", self.pdf1, "application/pdf")},
+            data={
+                "options": json.dumps({
+                    "mode": "manual_redact",
+                    "redactions": [{"page": 1, "rect": [rect.x0, rect.y0, rect.x1, rect.y1]}],
+                })
+            },
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("manual_redacted.pdf", response.headers["content-disposition"])
+        result = fitz.open(stream=response.content, filetype="pdf")
+        self.assertNotIn("Doc1 Page 1", result[0].get_text())
+        result.close()
+
     def test_protect_sign_requires_certificate(self):
         with self.assertRaisesRegex(EngineError, "requires a PKCS#12"):
             engine_protect(self.pdf1, {"mode": "sign", "cert_password": "secret"})
@@ -1301,10 +1642,23 @@ class PrismEngineTests(unittest.TestCase):
         self.assertEqual(mime, "application/pdf")
         reader = PdfFileReader(io.BytesIO(signed))
         self.assertEqual(len(reader.embedded_signatures), 1)
+        validation, validation_mime, validation_name = engine_transform(
+            signed,
+            {"mode": "validate_signatures"},
+        )
+        report = json.loads(validation)
+        self.assertEqual((validation_mime, validation_name), ("application/json", "signature_validation.json"))
+        self.assertEqual(report["signature_count"], 1)
+        self.assertTrue(report["signatures"][0]["cryptographic_integrity_valid"])
+        self.assertIn("certificate_trusted", report["signatures"][0])
+
+        unsigned, _, _ = engine_transform(self.pdf1, {"mode": "validate_signatures"})
+        self.assertEqual(json.loads(unsigned)["signature_count"], 0)
 
     def test_inspect_and_diff(self):
         report = engine_inspect(self.pdf1, self.pdf2)
         self.assertEqual(report["page_count"], 3)
+        self.assertTrue(report["pdf_version"])
         self.assertIn("pages", report)
         self.assertIn("comparison", report)
         self.assertEqual(report["comparison"]["doc1_pages"], 3)
@@ -1342,6 +1696,79 @@ class PrismEngineTests(unittest.TestCase):
         self.assertAlmostEqual(result[0].rect.width, 595.28, places=1)
         result.close()
 
+    def test_batch_runs_each_input_and_reports_failures(self):
+        output, mime, filename = engine_batch(
+            [("first.pdf", self.pdf1), ("broken.pdf", b"not a pdf")],
+            [{"verb": "transform", "options": {"mode": "compress"}}],
+        )
+        self.assertEqual((mime, filename), ("application/zip", "batch_results.zip"))
+        with zipfile.ZipFile(io.BytesIO(output)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            self.assertEqual((manifest["succeeded"], manifest["failed"]), (1, 1))
+            self.assertEqual(manifest["results"][0]["status"], "succeeded")
+            self.assertEqual(manifest["results"][1]["status"], "failed")
+            result = fitz.open(stream=archive.read("first_processed.pdf"), filetype="pdf")
+            self.assertEqual(result.page_count, 3)
+            result.close()
+
+    def test_batch_api_returns_result_archive(self):
+        response = TestClient(app).post(
+            "/api/v1/batch",
+            files=[
+                ("files", ("first.pdf", self.pdf1, "application/pdf")),
+                ("files", ("second.pdf", self.pdf2, "application/pdf")),
+            ],
+            data={"recipe": json.dumps([
+                {"verb": "transform", "options": {"mode": "compress"}},
+            ])},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            self.assertEqual(manifest["succeeded"], 2)
+
+    def test_pdf_office_and_odf_text_conversions_round_trip(self):
+        for mode, extension in (
+            ("to_docx", ".docx"),
+            ("to_xlsx", ".xlsx"),
+            ("to_pptx", ".pptx"),
+            ("to_odt", ".odt"),
+            ("to_ods", ".ods"),
+            ("to_odp", ".odp"),
+        ):
+            with self.subTest(mode=mode):
+                converted, _, filename = engine_transform(self.pdf1, {"mode": mode})
+                self.assertTrue(filename.endswith(extension))
+                restored, mime, _ = engine_transform(
+                    converted,
+                    {"mode": "office_to_pdf", "input_filename": filename},
+                )
+                self.assertEqual(mime, "application/pdf")
+                doc = fitz.open(stream=restored, filetype="pdf")
+                extracted = "\n".join(page.get_text() for page in doc)
+                self.assertIn("Doc1 Page 1", extracted)
+                doc.close()
+
+    def test_local_html_markdown_and_email_to_pdf(self):
+        examples = (
+            ("page.html", b"<h1>Local page</h1><p>Hello PDF</p><script>hidden secret</script><img src='http://127.0.0.1:1/private'>", "Hello PDF"),
+            ("notes.md", b"# Notes\n\n- **Useful** [link](https://example.test)", "Useful link"),
+            ("mail.eml", b"From: sender@example.test\nTo: receiver@example.test\nSubject: Mail subject\nContent-Type: text/plain; charset=utf-8\n\nEmail body", "Email body"),
+        )
+        for filename, payload, expected in examples:
+            with self.subTest(filename=filename):
+                output, mime, _ = engine_transform(
+                    payload,
+                    {"mode": "text_to_pdf", "input_filename": filename},
+                )
+                self.assertEqual(mime, "application/pdf")
+                doc = fitz.open(stream=output, filetype="pdf")
+                text = "\n".join(page.get_text() for page in doc)
+                self.assertIn(expected, text)
+                self.assertNotIn("hidden secret", text)
+                self.assertNotIn("private", text)
+                doc.close()
+
     def test_fastapi_routes_registered(self):
         # Verify all core primitives and discovery endpoints are properly mounted
         routes = {
@@ -1360,6 +1787,7 @@ class PrismEngineTests(unittest.TestCase):
             "/api/v1/protect": {"POST"},
             "/api/v1/inspect": {"POST"},
             "/api/v1/pipeline": {"POST"},
+            "/api/v1/batch": {"POST"},
         }
         
         for path, methods in expected_endpoints.items():

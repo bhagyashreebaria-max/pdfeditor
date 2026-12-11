@@ -15,23 +15,32 @@ import difflib
 import csv
 from io import BytesIO, StringIO
 from html import escape as html_escape
+from html.parser import HTMLParser
 import json
+import math
 import os
 from pathlib import Path
 import re
+import regex as timeout_regex
+import textwrap
+from email import policy
+from email.parser import BytesParser
 from typing import Any, Sequence
 from urllib.parse import urlsplit
+from xml.etree import ElementTree as ET
 import zipfile
 
 import pymupdf as fitz
 import pikepdf
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageEnhance, ImageOps, ImageStat
+import qrcode
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 from pyhanko.pdf_utils.reader import PdfFileReader
 from pyhanko.sign import signers
 from pyhanko.sign.fields import MDPPerm, SigFieldSpec
 from pyhanko.sign.general import SigningError
 from pyhanko.sign.validation import validate_pdf_signature
+from pyhanko.sign.validation.errors import SignatureValidationError
 
 MAX_FILE_BYTES = 20 * 1024 * 1024 * 1024  # 20 GiB
 STANDARD_PAGE_SIZES = {
@@ -120,6 +129,7 @@ def engine_compose(
       - header_align / footer_align: "left", "center", or "right"
       - text_stamp: {"text": str, "anchor": str, "font_size": number, "color": hex, "opacity": number}
       - image_stamp: {"data": bytes, "anchor": str, "width_percent": number, "opacity": number}
+      - qr_stamp: {"text": str, "anchor": str, "width_percent": number}
       - page_background: {"color": hex} (local engine only)
       - page_border: {"color": hex, "width": number}
       - bates_number: {"prefix": str, "suffix": str, "start": int, "digits": int, "page_selection": str}
@@ -127,7 +137,7 @@ def engine_compose(
     if not files:
         raise EngineError("At least one document is required for composition.")
 
-    plan = plan or {}
+    plan = dict(plan or {})
     output_doc = fitz.open()
 
     # Step A: Load and merge input files
@@ -475,6 +485,39 @@ def engine_compose(
                     overlay=True,
                 )
 
+    qr_stamp = plan.get("qr_stamp")
+    if qr_stamp is not None:
+        if plan.get("image_stamp"):
+            output_doc.close()
+            raise EngineError("Choose either an image stamp or a QR code stamp for one composition.")
+        if not isinstance(qr_stamp, dict):
+            output_doc.close()
+            raise EngineError("QR code stamp options must be an object.")
+        qr_text = str(qr_stamp.get("text") or "")
+        if not qr_text.strip() or len(qr_text) > 2048:
+            output_doc.close()
+            raise EngineError("QR code stamp text must contain 1-2048 non-whitespace characters.")
+        try:
+            qr = qrcode.QRCode(
+                error_correction=qrcode.constants.ERROR_CORRECT_H,
+                box_size=8,
+                border=4,
+            )
+            qr.add_data(qr_text)
+            qr.make(fit=True)
+            qr_image = qr.make_image(fill_color="black", back_color="white")
+            qr_buffer = BytesIO()
+            qr_image.save(qr_buffer, format="PNG")
+        except Exception as exc:
+            output_doc.close()
+            raise EngineError("Could not encode the supplied text as a QR code.") from exc
+        plan["image_stamp"] = {
+            "data": qr_buffer.getvalue(),
+            "anchor": qr_stamp.get("anchor", "bottom-right"),
+            "width_percent": qr_stamp.get("width_percent", 18),
+            "opacity": 1,
+        }
+
     image_stamp = plan.get("image_stamp")
     if isinstance(image_stamp, dict):
         image_data = image_stamp.get("data")
@@ -532,14 +575,360 @@ def engine_compose(
 # 2. TRANSFORM PRIMITIVE
 # ---------------------------------------------------------------------------
 
+def _comic_dpi(options: dict[str, Any]) -> int:
+    dpi = options.get("dpi", 150)
+    if isinstance(dpi, bool) or not isinstance(dpi, int):
+        raise EngineError("Comic archive DPI must be a whole number between 36 and 300.")
+    if not 36 <= dpi <= 300:
+        raise EngineError("Comic archive DPI must be between 36 and 300.")
+    return dpi
+
+
+def _pdf_to_cbz(data: bytes, options: dict[str, Any]) -> tuple[bytes, str, str]:
+    dpi = _comic_dpi(options)
+    doc = _open_pdf(data)
+    try:
+        if not doc.page_count:
+            raise EngineError("CBZ export requires at least one PDF page.")
+        buffer = BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+            for page_number, page in enumerate(doc, start=1):
+                scale = dpi / 72
+                if page.rect.width * scale * page.rect.height * scale > 40_000_000:
+                    raise EngineError(f"Page {page_number} exceeds the 40-megapixel CBZ render limit.")
+                image = page.get_pixmap(dpi=dpi, alpha=False).tobytes("jpg")
+                archive.writestr(f"page_{page_number:04d}.jpg", image)
+        return buffer.getvalue(), "application/zip", "comic.cbz"
+    finally:
+        doc.close()
+
+
+def _cbz_to_pdf(data: bytes, options: dict[str, Any]) -> tuple[bytes, str, str]:
+    dpi = _comic_dpi(options)
+    allowed_extensions = {".png", ".jpg", ".jpeg", ".webp"}
+    max_archive_bytes = MAX_FILE_BYTES
+    max_image_bytes = MAX_FILE_BYTES
+    max_image_pixels = 40_000_000
+    output = fitz.open()
+    try:
+        with zipfile.ZipFile(BytesIO(data), "r") as archive:
+            members = archive.infolist()
+            image_members = [
+                member for member in members
+                if not member.is_dir() and Path(member.filename).suffix.lower() in allowed_extensions
+            ]
+            if not image_members:
+                raise EngineError("The CBZ archive contains no supported PNG, JPEG, or WebP pages.")
+            if sum(member.file_size for member in image_members) > max_archive_bytes:
+                raise EngineError("CBZ image data exceeds the 20 GiB uncompressed limit.")
+
+            def natural_name(member: zipfile.ZipInfo) -> list[Any]:
+                return [
+                    (0, int(part)) if part.isdigit() else (1, part.casefold())
+                    for part in re.split(r"(\d+)", Path(member.filename).name)
+                ]
+
+            for member in sorted(image_members, key=natural_name):
+                safe_name = Path(member.filename).name
+                if member.file_size > max_image_bytes:
+                    raise EngineError(f"CBZ image '{safe_name}' exceeds the 20 GiB limit.")
+                with archive.open(member, "r") as image_file:
+                    image_bytes = image_file.read(max_image_bytes + 1)
+                if len(image_bytes) > max_image_bytes:
+                    raise EngineError(f"CBZ image '{safe_name}' exceeds the 20 GiB limit.")
+                try:
+                    with Image.open(BytesIO(image_bytes)) as image:
+                        if image.format not in {"PNG", "JPEG", "WEBP"} or getattr(image, "n_frames", 1) != 1:
+                            raise EngineError(f"CBZ page '{safe_name}' is not a single-frame PNG, JPEG, or WebP image.")
+                        width, height = image.size
+                        pixels = width * height
+                        if pixels == 0 or pixels > max_image_pixels:
+                            raise EngineError(f"CBZ page '{safe_name}' exceeds the 40-megapixel limit.")
+                        image.load()
+                        page_image = image.convert("RGB")
+                        image_buffer = BytesIO()
+                        page_image.save(image_buffer, format="PNG")
+                except EngineError:
+                    raise
+                except (OSError, ValueError) as exc:
+                    raise EngineError(f"Could not decode CBZ page '{safe_name}': {exc}") from exc
+
+                page_width = width * 72 / dpi
+                page_height = height * 72 / dpi
+                if page_width > 14_400 or page_height > 14_400:
+                    raise EngineError(f"CBZ page '{safe_name}' exceeds the PDF page-size limit.")
+                page = output.new_page(width=page_width, height=page_height)
+                page.insert_image(page.rect, stream=image_buffer.getvalue())
+
+        return output.tobytes(garbage=3, deflate=True), "application/pdf", "comic.pdf"
+    except zipfile.BadZipFile as exc:
+        raise EngineError(f"Invalid CBZ archive: {exc}") from exc
+    finally:
+        output.close()
+
+
+def _pdf_text_pages(data: bytes) -> list[str]:
+    doc = _open_pdf(data)
+    try:
+        return [page.get_text("text") for page in doc]
+    finally:
+        doc.close()
+
+
+def _office_text_pages(data: bytes, filename: str) -> list[str]:
+    extension = Path(filename.replace("\\", "/")).suffix.lower()
+    try:
+        if extension == ".docx":
+            from docx import Document
+
+            document = Document(BytesIO(data))
+            lines = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+            for table in document.tables:
+                lines.extend(" | ".join(cell.text for cell in row.cells) for row in table.rows)
+            return ["\n".join(lines)]
+        if extension == ".xlsx":
+            from openpyxl import load_workbook
+
+            workbook = load_workbook(BytesIO(data), read_only=True, data_only=True)
+            try:
+                return [
+                    f"{sheet.title}\n" + "\n".join(
+                        " | ".join("" if value is None else str(value) for value in row)
+                        for row in sheet.iter_rows(values_only=True)
+                    )
+                    for sheet in workbook.worksheets
+                ]
+            finally:
+                workbook.close()
+        if extension == ".pptx":
+            from pptx import Presentation
+
+            presentation = Presentation(BytesIO(data))
+            return [
+                "\n".join(
+                    shape.text for shape in slide.shapes
+                    if getattr(shape, "has_text_frame", False) and shape.text.strip()
+                )
+                for slide in presentation.slides
+            ]
+        if extension in {".odt", ".ods", ".odp"}:
+            from odf.opendocument import load
+            from odf.teletype import extractText
+            from odf.text import P
+            from odf.table import Table
+            from odf.draw import Page
+
+            document = load(BytesIO(data))
+            if extension == ".odp":
+                pages = document.getElementsByType(Page)
+                return [extractText(page) for page in pages] or [""]
+            if extension == ".ods":
+                tables = document.getElementsByType(Table)
+                return [extractText(table) for table in tables] or [""]
+            paragraphs = document.getElementsByType(P)
+            return ["\n".join(extractText(paragraph) for paragraph in paragraphs)]
+    except Exception as exc:
+        raise EngineError(f"Could not read {extension or 'document'} input: {exc}") from exc
+    raise EngineError("Office-to-PDF accepts DOCX, XLSX, PPTX, ODT, ODS, or ODP files.")
+
+
+class _HTMLTextExtractor(HTMLParser):
+    _BLOCK_TAGS = {"address", "article", "br", "div", "h1", "h2", "h3", "h4", "li", "p", "section", "tr"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._ignored_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in {"script", "style", "noscript"}:
+            self._ignored_depth += 1
+        elif not self._ignored_depth and tag in self._BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in {"script", "style", "noscript"} and self._ignored_depth:
+            self._ignored_depth -= 1
+        elif not self._ignored_depth and tag in self._BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._ignored_depth:
+            self.parts.append(data)
+
+
+def _local_text_to_pdf(data: bytes, filename: str) -> tuple[bytes, str, str]:
+    extension = Path(filename.replace("\\", "/")).suffix.lower()
+    text = data.decode("utf-8-sig", errors="replace")
+    title = Path(filename.replace("\\", "/")).name or "Imported text"
+    if extension in {".html", ".htm"}:
+        parser = _HTMLTextExtractor()
+        parser.feed(text)
+        text = "".join(parser.parts)
+    elif extension in {".md", ".markdown"}:
+        text = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", text)
+        text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+        text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text, flags=re.MULTILINE)
+        text = re.sub(r"^\s*[-*+]\s+", "• ", text, flags=re.MULTILINE)
+        text = re.sub(r"^\s*\d+\.\s+", "• ", text, flags=re.MULTILINE)
+        text = re.sub(r"(```.*?```|~~~.*?~~~)", lambda match: match.group(0).strip("`~"), text, flags=re.DOTALL)
+        text = re.sub(r"[*_~`]", "", text)
+    elif extension == ".eml":
+        message = BytesParser(policy=policy.default).parsebytes(data)
+        headers = [
+            f"From: {message.get('from', '')}",
+            f"To: {message.get('to', '')}",
+            f"Subject: {message.get('subject', '')}",
+            f"Date: {message.get('date', '')}",
+        ]
+        body = ""
+        if message.is_multipart():
+            plain_parts = [
+                part.get_content()
+                for part in message.walk()
+                if part.get_content_type() == "text/plain" and not part.get_filename()
+            ]
+            body = "\n".join(str(part) for part in plain_parts)
+        elif message.get_content_type() == "text/plain":
+            body = str(message.get_content())
+        elif message.get_content_type() == "text/html":
+            parser = _HTMLTextExtractor()
+            parser.feed(str(message.get_content()))
+            body = "".join(parser.parts)
+        text = "\n".join(headers) + "\n\n" + body
+        title = str(message.get("subject") or title)
+    else:
+        raise EngineError("Local text-to-PDF accepts HTML, Markdown, or EML files; it does not fetch URLs.")
+    return _render_text_pages([text], title), "application/pdf", "converted.pdf"
+
+
+def _render_text_pages(pages: Sequence[str], title: str) -> bytes:
+    output = fitz.open()
+    try:
+        for source_text in pages or [""]:
+            wrapped_lines: list[str] = []
+            for line in source_text.splitlines():
+                wrapped_lines.extend(textwrap.wrap(line, width=92) or [""])
+            if not wrapped_lines:
+                wrapped_lines = [""]
+            for start in range(0, len(wrapped_lines), 54):
+                page = output.new_page(width=595.28, height=841.89)
+                page.insert_text((48, 42), title[:100], fontsize=9, color=(0.35, 0.35, 0.35))
+                content = "\n".join(wrapped_lines[start:start + 54])
+                page.insert_textbox(
+                    fitz.Rect(48, 60, 547, 790),
+                    content,
+                    fontsize=10,
+                    fontname="helv",
+                    lineheight=1.25,
+                )
+        return output.tobytes(garbage=3, deflate=True)
+    finally:
+        output.close()
+
+
+def _safe_spreadsheet_text(value: str) -> str:
+    return "'" + value if value.startswith(("=", "+", "-", "@")) else value
+
+
+def _pdf_to_office(data: bytes, mode: str) -> tuple[bytes, str, str]:
+    pages = _pdf_text_pages(data)
+    output = BytesIO()
+    if mode == "to_docx":
+        from docx import Document
+
+        document = Document()
+        for page_number, text in enumerate(pages, start=1):
+            document.add_heading(f"Page {page_number}", level=1)
+            for paragraph in text.splitlines() or [""]:
+                document.add_paragraph(paragraph)
+        document.save(output)
+        return output.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "export.docx"
+    if mode == "to_xlsx":
+        from openpyxl import Workbook
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Extracted text"
+        sheet.append(["Page", "Text"])
+        for page_number, text in enumerate(pages, start=1):
+            for line in text.splitlines() or [""]:
+                sheet.append([page_number, _safe_spreadsheet_text(line)])
+        workbook.save(output)
+        return output.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "export.xlsx"
+    if mode == "to_pptx":
+        from pptx import Presentation
+        from pptx.util import Inches, Pt
+
+        presentation = Presentation()
+        layout = presentation.slide_layouts[6]
+        for page_number, text in enumerate(pages, start=1):
+            slide = presentation.slides.add_slide(layout)
+            textbox = slide.shapes.add_textbox(Inches(0.5), Inches(0.3), Inches(9), Inches(6.8))
+            frame = textbox.text_frame
+            frame.text = f"Page {page_number}\n{text}"
+            frame.paragraphs[0].font.size = Pt(11)
+        presentation.save(output)
+        return output.getvalue(), "application/vnd.openxmlformats-officedocument.presentationml.presentation", "export.pptx"
+    from odf.opendocument import OpenDocumentText, OpenDocumentSpreadsheet, OpenDocumentPresentation
+    from odf.text import P
+    from odf.table import Table, TableRow, TableCell
+    from odf.draw import Page, Frame, TextBox
+    from odf.style import MasterPage, PageLayout, PageLayoutProperties
+
+    if mode == "to_odt":
+        document = OpenDocumentText()
+        for page_number, text in enumerate(pages, start=1):
+            document.text.addElement(P(text=f"Page {page_number}"))
+            for line in text.splitlines() or [""]:
+                document.text.addElement(P(text=line))
+        document.write(output)
+        return output.getvalue(), "application/vnd.oasis.opendocument.text", "export.odt"
+    if mode == "to_ods":
+        document = OpenDocumentSpreadsheet()
+        table = Table(name="Extracted text")
+        document.spreadsheet.addElement(table)
+        for page_number, text in enumerate(pages, start=1):
+            for line in text.splitlines() or [""]:
+                row = TableRow()
+                table.addElement(row)
+                for value in (str(page_number), _safe_spreadsheet_text(line)):
+                    cell = TableCell(valuetype="string")
+                    cell.addElement(P(text=value))
+                    row.addElement(cell)
+        document.write(output)
+        return output.getvalue(), "application/vnd.oasis.opendocument.spreadsheet", "export.ods"
+    if mode == "to_odp":
+        document = OpenDocumentPresentation()
+        page_layout = PageLayout(name="PrismPageLayout")
+        page_layout.addElement(
+            PageLayoutProperties(pagewidth="28cm", pageheight="21cm", printorientation="landscape")
+        )
+        document.automaticstyles.addElement(page_layout)
+        master_page = MasterPage(name="PrismMaster", pagelayoutname="PrismPageLayout")
+        document.masterstyles.addElement(master_page)
+        for page_number, text in enumerate(pages, start=1):
+            page = Page(name=f"Page{page_number}", masterpagename="PrismMaster")
+            frame = Frame(name=f"Text{page_number}", x="1cm", y="1cm", width="24cm", height="18cm")
+            textbox = TextBox()
+            textbox.addElement(P(text=f"Page {page_number}\n{text}"))
+            frame.addElement(textbox)
+            page.addElement(frame)
+            document.presentation.addElement(page)
+        document.write(output)
+        return output.getvalue(), "application/vnd.oasis.opendocument.presentation", "export.odp"
+    raise EngineError(f"Unsupported PDF export mode '{mode}'.")
+
+
 def engine_transform(
     data: bytes,
     options: dict[str, Any] | None = None,
+    secondary_data: bytes | None = None,
 ) -> tuple[bytes, str, str]:
     """
     High-efficiency conversions, compressions, and visual transformations.
     Options:
-      - mode: "compress", "grayscale", "to_images", "to_text", "to_markdown", "to_json", "to_csv", "to_html", "repair", "linearize", "metadata", "extract_pages", "split_pages", "split_even_odd", "split_by_count", "extract_tables", "bookmarks", "annotate", "fill_form", "flatten_forms", "delete_pages", "rotate_pages", "normalize_rotation", "resize_pages", "insert_blank_pages", "extract_images", "remove_images", "extract_attachments", "remove_attachments", "flatten_annotations", "remove_annotations", "remove_blank_pages", "crop_to_content", "split_ranges", "extract_fonts", "extract_links", "add_page_labels", "clear_page_labels", "reverse_pages", "replace_text", "remove_links", "add_attachment", "add_links", "export_annotations"
+      - mode: "auto_rename", "show_javascript", "compress", "grayscale", "adjust_colors", "overlay", "booklet", "to_single_page", "to_images", "to_cbz", "from_cbz", "to_text", "to_rtf", "to_xml", "to_markdown", "to_json", "to_csv", "to_html", "to_docx", "to_xlsx", "to_pptx", "to_odt", "to_ods", "to_odp", "office_to_pdf", "validate_signatures", "repair", "linearize", "metadata", "extract_pages", "split_pages", "split_even_odd", "split_by_count", "split_by_size", "split_by_text", "extract_tables", "bookmarks", "annotate", "fill_form", "flatten_forms", "delete_pages", "rotate_pages", "normalize_rotation", "resize_pages", "insert_blank_pages", "extract_images", "remove_images", "extract_attachments", "remove_attachments", "flatten_annotations", "remove_annotations", "remove_blank_pages", "crop_to_content", "split_ranges", "extract_fonts", "extract_links", "add_page_labels", "clear_page_labels", "reverse_pages", "replace_text", "remove_links", "add_attachment", "add_links", "export_annotations"
       - level: "high", "medium", "lossless" (for compress)
       - image_format: "png" or "jpeg" (for to_images)
       - dpi: int (default 150)
@@ -559,12 +948,142 @@ def engine_transform(
       - search_terms, replacement_text: text replacement values (for replace_text)
       - attachment_name: safe filename for the file being attached (for add_attachment)
       - links: [{"page": int, "uri": str, "rect": [x0, y0, x1, y1]}] (for add_links)
+      - brightness, contrast, saturation: adjustment factors from 0 to 3 (for adjust_colors)
+      - secondary_data: second PDF for overlay mode
     """
     if not data:
         raise EngineError("Input document data is empty.")
 
     options = options or {}
     mode = str(options.get("mode", "compress")).lower()
+    if mode == "text_to_pdf":
+        return _local_text_to_pdf(data, str(options.get("input_filename") or ""))
+    if mode == "office_to_pdf":
+        filename = str(options.get("input_filename") or "")
+        pages = _office_text_pages(data, filename)
+        return _render_text_pages(pages, Path(filename.replace("\\", "/")).name or "Imported document"), "application/pdf", "converted.pdf"
+    if mode in {"to_docx", "to_xlsx", "to_pptx", "to_odt", "to_ods", "to_odp"}:
+        return _pdf_to_office(data, mode)
+
+    if mode == "to_cbz":
+        return _pdf_to_cbz(data, options)
+    if mode == "from_cbz":
+        return _cbz_to_pdf(data, options)
+
+    if mode == "auto_rename":
+        doc = _open_pdf(data)
+        try:
+            metadata = doc.metadata or {}
+            candidate = str(metadata.get("title") or "").strip()
+            if not candidate:
+                candidate = next(
+                    (line.strip() for line in doc[0].get_text("text").splitlines() if line.strip()),
+                    "document",
+                )
+            filename = re.sub(r"[^A-Za-z0-9._-]+", "_", candidate).strip("._-")[:100].rstrip("._-")
+            return data, "application/pdf", f"{filename or 'document'}.pdf"
+        finally:
+            doc.close()
+
+    if mode == "show_javascript":
+        scripts = []
+        seen_objects = set()
+        scanned_objects = 0
+        total_script_bytes = 0
+
+        def scan_object(value: Any, location: str, depth: int = 0) -> None:
+            nonlocal scanned_objects, total_script_bytes
+            if depth > 64:
+                raise EngineError("JavaScript object nesting exceeds the inspection limit.")
+            if isinstance(value, (pikepdf.Dictionary, pikepdf.Array, pikepdf.Stream)):
+                object_id = getattr(value, "objgen", (0, 0))
+                identity = object_id if object_id != (0, 0) else id(value)
+                if identity in seen_objects:
+                    return
+                seen_objects.add(identity)
+                scanned_objects += 1
+                if scanned_objects > 100_000:
+                    raise EngineError("PDF object count exceeds the JavaScript inspection limit.")
+            if isinstance(value, pikepdf.Dictionary):
+                if str(value.get("/S", "")) == "/JavaScript" and "/JS" in value:
+                    source = value["/JS"]
+                    raw = source.read_bytes() if isinstance(source, pikepdf.Stream) else str(source).encode("utf-8")
+                    total_script_bytes += len(raw)
+                    if total_script_bytes > 2 * 1024 * 1024:
+                        raise EngineError("JavaScript content exceeds the 2 MiB inspection limit.")
+                    scripts.append({
+                        "location": location,
+                        "code": raw.decode("utf-8", errors="replace"),
+                    })
+                for key, child in value.items():
+                    scan_object(child, f"{location}/{key}", depth + 1)
+            elif isinstance(value, pikepdf.Array):
+                for index, child in enumerate(value):
+                    scan_object(child, f"{location}[{index}]", depth + 1)
+
+        try:
+            with pikepdf.open(BytesIO(data), attempt_recovery=False) as pdf:
+                scan_object(pdf.Root, "Catalog")
+        except EngineError:
+            raise
+        except (pikepdf.PdfError, OSError, ValueError) as exc:
+            raise EngineError(f"Could not inspect PDF JavaScript: {exc}") from exc
+        report = {"script_count": len(scripts), "scripts": scripts, "executed": False}
+        return json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8"), "application/json", "javascript_report.json"
+
+    if mode == "overlay":
+        if not secondary_data:
+            raise EngineError("Overlay requires a base PDF and a second overlay PDF.")
+        base_doc = _open_pdf(data)
+        overlay_doc = _open_pdf(secondary_data)
+        try:
+            if base_doc.page_count != overlay_doc.page_count:
+                raise EngineError("Overlay PDFs must have the same number of pages.")
+            for page_number, page in enumerate(base_doc):
+                page.show_pdf_page(page.rect, overlay_doc, page_number, overlay=True)
+            return base_doc.tobytes(garbage=3, deflate=True), "application/pdf", "overlay.pdf"
+        finally:
+            overlay_doc.close()
+            base_doc.close()
+
+    if mode in ("booklet", "to_single_page"):
+        doc = _open_pdf(data)
+        out_doc = fitz.open()
+        try:
+            if mode == "booklet":
+                padded_page_count = ((doc.page_count + 3) // 4) * 4
+                sheet_width, sheet_height = 841.89, 595.28
+                half_width = sheet_width / 2
+                for sheet_number in range(padded_page_count // 4):
+                    page_pairs = (
+                        (padded_page_count - 1 - 2 * sheet_number, 2 * sheet_number),
+                        (2 * sheet_number + 1, padded_page_count - 2 - 2 * sheet_number),
+                    )
+                    for left_index, right_index in page_pairs:
+                        sheet = out_doc.new_page(width=sheet_width, height=sheet_height)
+                        for page_index, x0 in ((left_index, 0), (right_index, half_width)):
+                            if page_index < doc.page_count:
+                                target = fitz.Rect(x0, 0, x0 + half_width, sheet_height)
+                                sheet.show_pdf_page(target, doc, page_index, keep_proportion=True)
+                filename = "booklet.pdf"
+            else:
+                gap = 18.0
+                page_width = max(page.rect.width for page in doc)
+                page_height = sum(page.rect.height for page in doc) + gap * (doc.page_count - 1)
+                if page_width > 14400 or page_height > 14400:
+                    raise EngineError("A single-page export is limited to 14,400 points in either dimension; split the document first.")
+                single_page = out_doc.new_page(width=page_width, height=page_height)
+                y_offset = 0.0
+                for page_number, page in enumerate(doc):
+                    width, height = page.rect.width, page.rect.height
+                    target = fitz.Rect((page_width - width) / 2, y_offset, (page_width + width) / 2, y_offset + height)
+                    single_page.show_pdf_page(target, doc, page_number)
+                    y_offset += height + gap
+                filename = "single_page.pdf"
+            return out_doc.tobytes(garbage=3, deflate=True), "application/pdf", filename
+        finally:
+            out_doc.close()
+            doc.close()
 
     if mode == "extract_tables":
         doc = _open_pdf(data)
@@ -708,6 +1227,87 @@ def engine_transform(
         finally:
             doc.close()
 
+    if mode in ("split_by_text", "split_by_size"):
+        doc = _open_pdf(data)
+        try:
+            if mode == "split_by_text":
+                marker = str(options.get("marker_text") or "").strip()
+                if not marker or len(marker) > 256:
+                    raise EngineError("Section divider text must contain 1-256 characters.")
+                groups = []
+                current_group = []
+                marker = marker.casefold()
+                for page_index, page in enumerate(doc):
+                    if marker in page.get_text("text").casefold() and current_group:
+                        groups.append(current_group)
+                        current_group = []
+                    current_group.append(page_index)
+                if current_group:
+                    groups.append(current_group)
+                if len(groups) < 2:
+                    raise EngineError("The divider text must appear on at least two pages to create multiple sections.")
+                filename = "split_by_sections.zip"
+            else:
+                raw_size = options.get("max_size_mb", 10)
+                try:
+                    size_value = float(raw_size)
+                    if isinstance(raw_size, bool) or not size_value.is_integer():
+                        raise ValueError
+                    max_bytes = int(size_value) * 1024 * 1024
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise EngineError("Maximum output size must be a whole number of megabytes.") from exc
+                if not 1 <= max_bytes <= MAX_FILE_BYTES:
+                    raise EngineError("Maximum output size must be between 1 MiB and 20 GiB.")
+                groups = []
+                current_doc = fitz.open()
+                current_start = 0
+                try:
+                    for page_index in range(doc.page_count):
+                        current_doc.insert_pdf(doc, from_page=page_index, to_page=page_index)
+                        candidate = current_doc.tobytes(garbage=3, deflate=True)
+                        if len(candidate) <= max_bytes:
+                            continue
+                        current_doc.delete_page(-1)
+                        if not current_doc.page_count:
+                            raise EngineError(
+                                f"Page {page_index + 1} exceeds the selected {int(size_value)} MiB output limit."
+                            )
+                        groups.append((current_start, page_index, current_doc.tobytes(garbage=3, deflate=True)))
+                        current_doc.close()
+                        current_doc = fitz.open()
+                        current_start = page_index
+                        current_doc.insert_pdf(doc, from_page=page_index, to_page=page_index)
+                        if len(current_doc.tobytes(garbage=3, deflate=True)) > max_bytes:
+                            raise EngineError(
+                                f"Page {page_index + 1} exceeds the selected {int(size_value)} MiB output limit."
+                            )
+                    if current_doc.page_count:
+                        groups.append((current_start, doc.page_count, current_doc.tobytes(garbage=3, deflate=True)))
+                finally:
+                    current_doc.close()
+                buffer = BytesIO()
+                with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+                    for start_page, end_page, payload in groups:
+                        archive.writestr(f"pages_{start_page + 1}-{end_page}.pdf", payload)
+                return buffer.getvalue(), "application/zip", "split_by_size.zip"
+
+            buffer = BytesIO()
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+                for part_number, indices in enumerate(groups, start=1):
+                    part = fitz.open()
+                    try:
+                        for page_index in indices:
+                            part.insert_pdf(doc, from_page=page_index, to_page=page_index)
+                        archive.writestr(
+                            f"section_{part_number}_pages_{indices[0] + 1}-{indices[-1] + 1}.pdf",
+                            part.tobytes(garbage=3, deflate=True),
+                        )
+                    finally:
+                        part.close()
+            return buffer.getvalue(), "application/zip", filename
+        finally:
+            doc.close()
+
     if mode in ("bookmarks", "remove_bookmarks"):
         doc = _open_pdf(data)
         try:
@@ -771,8 +1371,6 @@ def engine_transform(
                 for term in terms:
                     rectangles = page.search_for(term)
                     for rect in rectangles:
-                        if annotation_count >= 1000:
-                            raise EngineError("The operation would create more than 1000 annotations; use fewer search terms.")
                         if annotation_type == "note":
                             annotation = page.add_text_annot(rect.tl, note_text)
                         else:
@@ -809,8 +1407,6 @@ def engine_transform(
                 for rect, term in matches:
                     key = (round(rect.x0, 2), round(rect.y0, 2), round(rect.x1, 2), round(rect.y1, 2))
                     unique_matches.setdefault(key, (rect, term))
-                if replaced + len(unique_matches) > 1000:
-                    raise EngineError("The operation would replace more than 1000 matches; use fewer search terms.")
                 for rect, _ in unique_matches.values():
                     page.add_redact_annot(rect, fill=(1, 1, 1), cross_out=False)
                 page.apply_redactions(images=0, graphics=0)
@@ -1234,6 +1830,39 @@ def engine_transform(
             doc.close()
         return out_bytes, "application/pdf", "compressed.pdf"
 
+    elif mode == "adjust_colors":
+        try:
+            dpi = int(options.get("dpi", 150))
+            brightness = float(options.get("brightness", 1))
+            contrast = float(options.get("contrast", 1))
+            saturation = float(options.get("saturation", 1))
+        except (TypeError, ValueError) as exc:
+            raise EngineError("Color adjustment values must be numeric.") from exc
+        if not 36 <= dpi <= 300:
+            raise EngineError("Color adjustment resolution must be between 36 and 300 DPI.")
+        if any(not 0 <= value <= 3 for value in (brightness, contrast, saturation)):
+            raise EngineError("Brightness, contrast, and saturation factors must be between 0 and 3.")
+        doc = _open_pdf(data)
+        out_doc = fitz.open()
+        try:
+            for page in doc:
+                estimated_pixels = page.rect.width * page.rect.height * (dpi / 72) ** 2
+                if estimated_pixels > 40_000_000:
+                    raise EngineError("Color adjustment would exceed 40 megapixels on a page; lower the resolution.")
+                pix = page.get_pixmap(dpi=dpi, colorspace=fitz.csRGB, alpha=False)
+                image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+                image = ImageEnhance.Brightness(image).enhance(brightness)
+                image = ImageEnhance.Contrast(image).enhance(contrast)
+                image = ImageEnhance.Color(image).enhance(saturation)
+                buffer = BytesIO()
+                image.save(buffer, format="PNG")
+                output_page = out_doc.new_page(width=page.rect.width, height=page.rect.height)
+                output_page.insert_image(output_page.rect, stream=buffer.getvalue())
+            return out_doc.tobytes(garbage=3, deflate=True), "application/pdf", "color_adjusted.pdf"
+        finally:
+            out_doc.close()
+            doc.close()
+
     elif mode == "grayscale":
         doc = _open_pdf(data)
         out_doc = fitz.open()
@@ -1354,6 +1983,103 @@ def engine_transform(
         finally:
             doc.close()
         return payload, "text/csv; charset=utf-8", "document_text.csv"
+
+    elif mode == "to_xml":
+        doc = _open_pdf(data)
+        try:
+            root = ET.Element("document", page_count=str(doc.page_count))
+            for page_number, page in enumerate(doc, start=1):
+                page_node = ET.SubElement(
+                    root,
+                    "page",
+                    number=str(page_number),
+                    width=f"{page.rect.width:.2f}",
+                    height=f"{page.rect.height:.2f}",
+                )
+                for block_number, block in enumerate(page.get_text("blocks"), start=1):
+                    text = str(block[4]).strip()
+                    if not text:
+                        continue
+                    block_node = ET.SubElement(page_node, "block", number=str(block_number))
+                    for key, value in zip(("x0", "y0", "x1", "y1"), block[:4]):
+                        block_node.set(key, f"{float(value):.2f}")
+                    block_node.text = text
+            return ET.tostring(root, encoding="utf-8", xml_declaration=True), "application/xml; charset=utf-8", "document_text.xml"
+        finally:
+            doc.close()
+
+    elif mode == "validate_signatures":
+        try:
+            reader = PdfFileReader(BytesIO(data), strict=False)
+            signatures = []
+            for embedded_signature in reader.embedded_signatures:
+                try:
+                    status = validate_pdf_signature(embedded_signature)
+                except SignatureValidationError as exc:
+                    signatures.append({
+                        "field_name": embedded_signature.field_name,
+                        "cryptographic_integrity_valid": False,
+                        "certificate_trusted": False,
+                        "overall_valid": False,
+                        "validation_error": str(exc),
+                    })
+                    continue
+                timestamp_status = status.timestamp_validity
+                signatures.append({
+                    "field_name": embedded_signature.field_name,
+                    "cryptographic_integrity_valid": bool(status.intact and status.valid),
+                    "certificate_trusted": bool(status.trusted),
+                    "document_modifications_allowed": bool(status.docmdp_ok),
+                    "signature_covers_entire_file": getattr(status.coverage, "name", "") == "ENTIRE_FILE",
+                    "signer_reported_time": status.signer_reported_dt.isoformat() if status.signer_reported_dt else None,
+                    "timestamp_present": timestamp_status is not None,
+                    "timestamp_trusted": bool(timestamp_status and timestamp_status.trusted),
+                    "overall_valid": bool(status.bottom_line),
+                })
+        except (ValueError, OSError) as exc:
+            raise EngineError(f"Could not inspect PDF digital signatures: {exc}") from exc
+        result = {
+            "signature_count": len(signatures),
+            "signatures": signatures,
+            "trust_note": "Certificate trust depends on the validator's configured trust roots; cryptographic integrity and trust are reported separately.",
+        }
+        return json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8"), "application/json", "signature_validation.json"
+
+    elif mode == "to_rtf":
+        def escape_rtf_text(text: str) -> str:
+            escaped = []
+            for character in text:
+                codepoint = ord(character)
+                if character in ("\\", "{", "}"):
+                    escaped.append("\\" + character)
+                elif character == "\n":
+                    escaped.append("\\line ")
+                elif character == "\r":
+                    continue
+                elif character == "\t":
+                    escaped.append("\\tab ")
+                elif codepoint < 32:
+                    continue
+                elif codepoint < 128:
+                    escaped.append(character)
+                else:
+                    encoded = character.encode("utf-16-le")
+                    for index in range(0, len(encoded), 2):
+                        unit = int.from_bytes(encoded[index:index + 2], "little")
+                        signed_unit = unit if unit < 32768 else unit - 65536
+                        escaped.append(f"\\u{signed_unit}?")
+            return "".join(escaped)
+
+        doc = _open_pdf(data)
+        try:
+            page_text = []
+            for page_number, page in enumerate(doc, start=1):
+                blocks = [str(block[4]).strip() for block in page.get_text("blocks") if str(block[4]).strip()]
+                page_text.append(f"Page {page_number}\\par " + "\\par ".join(escape_rtf_text(text) for text in blocks))
+            payload = "{\\rtf1\\ansi\\ansicpg1252\\uc1{\\fonttbl{\\f0\\fswiss Arial;}}\\f0\\fs20 " + "\\page ".join(page_text) + "}"
+            return payload.encode("ascii"), "application/rtf", "document_text.rtf"
+        finally:
+            doc.close()
 
     elif mode == "to_html":
         doc = _open_pdf(data)
@@ -1491,12 +2217,14 @@ def engine_protect(
     """
     Security, integrity, encryption, and redaction operations.
     Options:
-      - mode: "encrypt", "decrypt", "sanitize", "redact", "sign"
+      - mode: "encrypt", "decrypt", "sanitize", "redact", "regex_redact", "manual_redact", "sign"
       - password: str (for encrypt/decrypt/sign)
       - owner_password: str (for encrypt)
       - allow_printing: bool (default True)
       - allow_copying: bool (default True)
       - redact_terms: list of strings to redact
+      - regex_patterns: list of regular expressions to redact (for regex_redact)
+      - redactions: list of {"page": int, "rect": [x0, y0, x1, y1]} (for manual_redact)
       - cert_password: str (for sign)
     """
     if not data:
@@ -1603,29 +2331,102 @@ def engine_protect(
             raise EngineError(f"Document sanitization failed: {exc}") from exc
         return out_bytes, "application/pdf", "sanitized.pdf"
 
-    elif mode == "redact":
+    elif mode in ("redact", "regex_redact", "manual_redact"):
         terms = options.get("redact_terms", [])
         if isinstance(terms, str):
-            terms = [t.strip() for t in terms.split(",") if t.strip()]
+            terms = [term.strip() for term in terms.split(",") if term.strip()]
         elif isinstance(terms, list):
             if any(not isinstance(term, str) for term in terms):
                 raise EngineError("Redaction terms must be text values.")
             terms = [term.strip() for term in terms if term.strip()]
-        if not terms:
-            raise EngineError("Redaction mode requires 'redact_terms'.")
-        
+        else:
+            raise EngineError("Redaction terms must be a list of text values.")
+        raw_patterns = options.get("regex_patterns", [])
+        if not isinstance(raw_patterns, list) or any(not isinstance(pattern, str) for pattern in raw_patterns):
+            raise EngineError("Regex redaction patterns must be a list of text values.")
+        patterns = [pattern for pattern in raw_patterns if pattern]
+        if mode == "redact" and not terms:
+            raise EngineError("Text redaction mode requires 'redact_terms'.")
+        if mode == "regex_redact" and not patterns:
+            raise EngineError("Regex redaction mode requires 'regex_patterns'.")
+        if mode == "regex_redact" and (len(patterns) > 20 or any(len(pattern) > 128 for pattern in patterns)):
+            raise EngineError("Regex redaction accepts at most 20 patterns of 128 characters each.")
+        compiled_patterns = []
+        if mode == "regex_redact":
+            try:
+                compiled_patterns = [timeout_regex.compile(pattern) for pattern in patterns]
+            except timeout_regex.error as exc:
+                raise EngineError(f"Invalid regex redaction pattern: {exc}") from exc
+        redactions = options.get("redactions", [])
+        if mode == "manual_redact" and (not isinstance(redactions, list) or not redactions):
+            raise EngineError("Manual redaction requires a non-empty 'redactions' array.")
         doc = _open_pdf(data)
         try:
-            for page in doc:
-                for term in terms:
-                    rects = page.search_for(term)
-                    for r in rects:
-                        page.add_redact_annot(r, fill=(0, 0, 0))
-                page.apply_redactions()
+            pages_to_apply = set()
+            if mode == "redact":
+                for page_number, page in enumerate(doc):
+                    for term in terms:
+                        for rect in page.search_for(term):
+                            page.add_redact_annot(rect, fill=(0, 0, 0))
+                            pages_to_apply.add(page_number)
+            elif mode == "regex_redact":
+                for page_number, page in enumerate(doc):
+                    for block in page.get_text("rawdict").get("blocks", []):
+                        for line in block.get("lines", []):
+                            chars = [
+                                char
+                                for span in line.get("spans", [])
+                                for char in span.get("chars", [])
+                            ]
+                            text = "".join(char.get("c", "") for char in chars)
+                            for pattern in compiled_patterns:
+                                try:
+                                    matches = pattern.finditer(text, timeout=0.05)
+                                    for match in matches:
+                                        if match.start() == match.end():
+                                            continue
+                                        rect = fitz.Rect(chars[match.start()]["bbox"])
+                                        for char in chars[match.start() + 1:match.end()]:
+                                            rect |= fitz.Rect(char["bbox"])
+                                        page.add_redact_annot(rect, fill=(0, 0, 0))
+                                        pages_to_apply.add(page_number)
+                                except TimeoutError as exc:
+                                    raise EngineError("A regex pattern exceeded its 50-millisecond per-line limit.") from exc
+                if not pages_to_apply:
+                    raise EngineError("No selectable text matched the supplied regex patterns.")
+            else:
+                for index, redaction in enumerate(redactions, start=1):
+                    if not isinstance(redaction, dict):
+                        raise EngineError(f"Redaction {index} must be an object with page and rect fields.")
+                    raw_page = redaction.get("page")
+                    if isinstance(raw_page, bool) or not isinstance(raw_page, int) or not 1 <= raw_page <= doc.page_count:
+                        raise EngineError(f"Redaction {index} page must be an integer from 1 to {doc.page_count}.")
+                    raw_rect = redaction.get("rect")
+                    if not isinstance(raw_rect, list) or len(raw_rect) != 4:
+                        raise EngineError(f"Redaction {index} rect must contain four PDF-point coordinates.")
+                    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in raw_rect):
+                        raise EngineError(f"Redaction {index} coordinates must be numeric.")
+                    coords = tuple(float(value) for value in raw_rect)
+                    if not all(math.isfinite(value) for value in coords):
+                        raise EngineError(f"Redaction {index} coordinates must be finite.")
+                    rect = fitz.Rect(*coords)
+                    page = doc[raw_page - 1]
+                    if rect.is_empty or not page.rect.contains(rect):
+                        raise EngineError(f"Redaction {index} must be a non-empty rectangle inside page {raw_page}.")
+                    page.add_redact_annot(rect, fill=(0, 0, 0))
+                    pages_to_apply.add(raw_page - 1)
+            for page_number in pages_to_apply:
+                doc[page_number].apply_redactions()
             out_bytes = doc.tobytes(garbage=3, deflate=True)
         finally:
             doc.close()
-        return out_bytes, "application/pdf", "redacted.pdf"
+        if mode == "manual_redact":
+            filename = "manual_redacted.pdf"
+        elif mode == "regex_redact":
+            filename = "regex_redacted.pdf"
+        else:
+            filename = "redacted.pdf"
+        return out_bytes, "application/pdf", filename
 
     elif mode == "sign":
         if not cert_data:
@@ -1689,6 +2490,7 @@ def engine_inspect(
         meta = doc.metadata or {}
         report: dict[str, Any] = {
             "page_count": doc.page_count,
+            "pdf_version": meta.get("format", ""),
             "is_encrypted": doc.is_encrypted,
             "metadata": {
                 "title": meta.get("title", ""),
@@ -1721,6 +2523,47 @@ def engine_inspect(
                     "text_identical": text1 == text2,
                     "diff_lines_count": len(diff),
                     "diff_sample": diff[:40],
+                }
+                page_diffs = []
+                comparison_size = (512, 724)
+                for page_number in range(min(doc.page_count, doc2.page_count)):
+                    rendered_pages = []
+                    for source_page in (doc[page_number], doc2[page_number]):
+                        scale = min(
+                            comparison_size[0] / max(source_page.rect.width, 1),
+                            comparison_size[1] / max(source_page.rect.height, 1),
+                        )
+                        pix = source_page.get_pixmap(
+                            matrix=fitz.Matrix(scale, scale),
+                            colorspace=fitz.csGRAY,
+                            alpha=False,
+                        )
+                        image = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+                        image.thumbnail(comparison_size, Image.Resampling.LANCZOS)
+                        canvas = Image.new("L", comparison_size, 255)
+                        canvas.paste(
+                            image,
+                            ((comparison_size[0] - image.width) // 2, (comparison_size[1] - image.height) // 2),
+                        )
+                        rendered_pages.append(canvas)
+                    pixel_diff = ImageChops.difference(rendered_pages[0], rendered_pages[1])
+                    histogram = pixel_diff.histogram()
+                    pixel_count = comparison_size[0] * comparison_size[1]
+                    changed_pixels = sum(histogram[17:])
+                    mean_difference = sum(value * count for value, count in enumerate(histogram)) / pixel_count
+                    page_diffs.append({
+                        "page": page_number + 1,
+                        "changed_pixel_percent": round(changed_pixels * 100 / pixel_count, 3),
+                        "mean_absolute_difference_percent": round(mean_difference * 100 / 255, 3),
+                    })
+                    pixel_diff.close()
+                    for image in rendered_pages:
+                        image.close()
+                report["visual_comparison"] = {
+                    "page_counts_match": doc.page_count == doc2.page_count,
+                    "compared_pages": len(page_diffs),
+                    "rasterized_page_differences": page_diffs,
+                    "note": "Visual metrics use downscaled grayscale renders; they are indicative, not a pixel-perfect certification.",
                 }
             finally:
                 doc2.close()
@@ -1785,3 +2628,80 @@ def engine_pipeline(
     if current_data is None:
         raise EngineError("Pipeline produced no output.")
     return current_data, current_mime, current_name
+
+
+def engine_batch(
+    files: Sequence[tuple[str, bytes]],
+    recipe: list[dict[str, Any]],
+    cert_data: bytes | None = None,
+) -> tuple[bytes, str, str]:
+    """Run the same pipeline independently for each input and package all outcomes."""
+    if not files:
+        raise EngineError("Batch processing requires at least one document.")
+    if len(files) > 64:
+        raise EngineError("Batch processing accepts at most 64 input files.")
+    if not recipe:
+        raise EngineError("Batch processing requires at least one pipeline operation.")
+    if not isinstance(recipe, list) or not all(isinstance(step, dict) for step in recipe):
+        raise EngineError("Batch recipe must be a list of operation objects.")
+    for step in recipe:
+        verb = step.get("verb")
+        options = step.get("options", {})
+        if not isinstance(verb, str) or verb not in {"compose", "transform", "protect"} or not isinstance(options, dict):
+            raise EngineError("Each batch step needs a supported verb and an options object.")
+
+    manifest: list[dict[str, Any]] = []
+    output_buffer = BytesIO()
+    used_names: set[str] = set()
+    with zipfile.ZipFile(output_buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for source_name, payload in files:
+            safe_source = Path(source_name.replace("\\", "/")).name or "document"
+            try:
+                file_recipe = [
+                    {
+                        **step,
+                        "options": {
+                            **step.get("options", {}),
+                            **({"input_filename": safe_source} if step.get("verb") == "transform" else {}),
+                        },
+                    }
+                    for step in recipe
+                ]
+                result, mime, output_name = engine_pipeline(
+                    [(safe_source, payload)],
+                    file_recipe,
+                    cert_data=cert_data,
+                )
+                suffix = Path(output_name.replace("\\", "/")).suffix or ".bin"
+                stem = Path(safe_source).stem or "document"
+                candidate = f"{stem}_processed{suffix}"
+                counter = 2
+                while candidate.casefold() in used_names:
+                    candidate = f"{stem}_processed_{counter}{suffix}"
+                    counter += 1
+                used_names.add(candidate.casefold())
+                archive.writestr(candidate, result)
+                manifest.append({
+                    "input": safe_source,
+                    "status": "succeeded",
+                    "output": candidate,
+                    "mime_type": mime,
+                    "output_bytes": len(result),
+                })
+            except EngineError as exc:
+                manifest.append({
+                    "input": safe_source,
+                    "status": "failed",
+                    "error": exc.message,
+                })
+
+        archive.writestr(
+            "manifest.json",
+            json.dumps(
+                {"results": manifest, "succeeded": sum(item["status"] == "succeeded" for item in manifest),
+                 "failed": sum(item["status"] == "failed" for item in manifest)},
+                ensure_ascii=False,
+                indent=2,
+            ),
+        )
+    return output_buffer.getvalue(), "application/zip", "batch_results.zip"

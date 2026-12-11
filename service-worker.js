@@ -1,4 +1,4 @@
-const CACHE_NAME = "prism-studio-v10";
+const CACHE_NAME = "prism-studio-v15";
 const ASSETS_TO_CACHE = [
   "/",
   "/index.html",

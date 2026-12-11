@@ -211,7 +211,7 @@
                 </svg>
               </div>
               <h2 class="drop-heading">Drop your documents here</h2>
-              <p class="drop-subheading">Seamlessly combine, edit, and convert PDF documents and images up to <strong>20 GiB</strong>. 100% private in-browser processing.</p>
+              <p class="drop-subheading">Work with documents of any page count, up to <strong>20 GiB</strong> per request. Processing speed depends on your device.</p>
               
               <div class="drop-cta-group">
                 <button type="button" class="btn btn-primary btn-browse" onclick="document.getElementById('file-input').click()">
@@ -399,6 +399,21 @@
               </div>
 
               <div class="control-group">
+                <label for="compose-qr-text">QR code stamp (optional)</label>
+                <div class="input-glow-wrap"><textarea id="compose-qr-text" rows="3" maxlength="2048" placeholder="Text or URL to encode"></textarea></div>
+                <label for="compose-qr-anchor">QR code position</label>
+                <div class="select-glow-wrap">
+                  <select id="compose-qr-anchor">
+                    <option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option>
+                    <option value="top-right">Top right</option><option value="top-left">Top left</option><option value="center">Center</option>
+                  </select>
+                </div>
+                <label for="compose-qr-width">QR code width (% of page)</label>
+                <div class="input-glow-wrap"><input type="number" id="compose-qr-width" min="5" max="80" step="1" value="18"></div>
+                <span class="help-text">Generated locally and stamped on every page. Choose either this or an image stamp; QR stamping requires the local processing engine.</span>
+              </div>
+
+              <div class="control-group">
                 <label for="compose-bates-prefix">Bates numbering prefix / suffix</label>
                 <div class="input-glow-wrap"><input type="text" id="compose-bates-prefix" maxlength="64" placeholder="Prefix, e.g. CASE-"></div>
                 <div class="input-glow-wrap"><input type="text" id="compose-bates-suffix" maxlength="64" placeholder="Suffix (optional)"></div>
@@ -463,21 +478,42 @@
                 <label for="transform-mode">Transformation Operation</label>
                 <div class="select-glow-wrap">
                   <select id="transform-mode">
+                    <option value="auto_rename">Rename from PDF Metadata or Page Text</option>
+                    <option value="show_javascript">Inspect Embedded JavaScript (does not execute)</option>
                     <option value="compress">Intelligent Stream Compression</option>
                     <option value="grayscale">Monochrome / Grayscale Conversion</option>
+                    <option value="adjust_colors">Adjust Brightness, Contrast & Saturation</option>
+                    <option value="overlay">Overlay Two PDFs</option>
+                    <option value="booklet">Impose as a Printed Booklet</option>
+                    <option value="to_single_page">Combine Pages into One Long Page</option>
                     <option value="to_text">Extract Structured Text</option>
+                    <option value="to_docx">Export Text to Word (DOCX)</option>
+                    <option value="to_xlsx">Export Text to Excel (XLSX)</option>
+                    <option value="to_pptx">Export Text to PowerPoint (PPTX)</option>
+                    <option value="to_odt">Export Text to OpenDocument Text (ODT)</option>
+                    <option value="to_ods">Export Text to OpenDocument Spreadsheet (ODS)</option>
+                    <option value="to_odp">Export Text to OpenDocument Presentation (ODP)</option>
+                    <option value="office_to_pdf">Convert Word/Excel/PowerPoint/OpenDocument to PDF</option>
+                    <option value="text_to_pdf">Convert Local HTML/Markdown/Email (EML) to PDF</option>
                     <option value="to_markdown">Export as Markdown Document</option>
                     <option value="to_json">Export Text Blocks as JSON</option>
                     <option value="to_csv">Export Text Blocks as CSV</option>
                     <option value="to_html">Export Text Layout as HTML</option>
+                    <option value="to_xml">Export Text Blocks as XML</option>
+                    <option value="to_rtf">Export Selectable Text as RTF</option>
+                    <option value="validate_signatures">Validate Digital Signatures</option>
                     <option value="repair">Repair and Rewrite PDF Structure</option>
                     <option value="metadata">Edit Document Metadata</option>
                     <option value="extract_pages">Extract Selected Pages</option>
                     <option value="split_pages">Split Into Single-Page PDFs (ZIP)</option>
                     <option value="split_even_odd">Separate Odd and Even Pages</option>
                     <option value="split_by_count">Split Every N Pages (ZIP)</option>
+                    <option value="split_by_size">Split by Maximum File Size (ZIP)</option>
+                    <option value="split_by_text">Split at Text Section Dividers (ZIP)</option>
                     <option value="extract_tables">Detect and Export Tables (CSV ZIP)</option>
                     <option value="to_images">Convert PDF to Images</option>
+                    <option value="to_cbz">Convert PDF to CBZ Comic Archive</option>
+                    <option value="from_cbz">Convert CBZ Comic Archive to PDF</option>
                     <option value="to_svg">Export Pages as Vector SVG</option>
                     <option value="linearize">Optimize for Web Viewing</option>
                     <option value="bookmarks">Add PDF Bookmarks</option>
@@ -551,6 +587,45 @@
                 <div class="input-glow-wrap"><input type="number" id="transform-dpi" min="36" max="600" step="1" value="150"></div>
                 <span class="help-text">PDF rendering and grayscale conversion require the local processing engine. Resolution is limited to 36–600 DPI.</span>
               </div>
+              <div class="control-group" id="grp-cbz-file" style="display: none;">
+                <label for="transform-cbz-file">CBZ archive</label>
+                <input type="file" id="transform-cbz-file" accept=".cbz,.zip,application/zip">
+                <span class="help-text">Only one CBZ archive is accepted. Pages are ordered naturally by filename; CBR/RAR archives are not supported.</span>
+              </div>
+              <div class="control-group" id="grp-document-file" style="display: none;">
+                <label for="transform-document-files">Document or text file</label>
+                <input type="file" id="transform-document-files" multiple accept=".docx,.xlsx,.pptx,.odt,.ods,.odp,.html,.htm,.md,.markdown,.eml">
+                <span class="help-text">Office/ODF import extracts text and does not preserve visual layout, formulas, charts, images, or advanced formatting. HTML, Markdown, and EML are converted from local text only; remote URLs and resources are never fetched. Select multiple files and enable batch processing to convert them together.</span>
+              </div>
+              <div class="control-group" id="grp-cbz-dpi" style="display: none;">
+                <label for="transform-cbz-dpi">Rendering resolution (DPI)</label>
+                <div class="input-glow-wrap"><input type="number" id="transform-cbz-dpi" min="36" max="300" step="1" value="150"></div>
+                <span class="help-text">PDF-to-CBZ rendering and CBZ page sizing use 36–300 DPI. CBZ pages become flattened images.</span>
+              </div>
+              <div class="control-group" id="grp-batch">
+                <label><input type="checkbox" id="transform-batch-enabled"> Apply this operation independently to every selected file</label>
+                <span class="help-text">Downloads a ZIP with one result per input and a manifest listing successes and failures. Requires the local processing engine.</span>
+              </div>
+              <div class="control-group" id="grp-color-adjust" style="display: none;">
+                <label for="transform-brightness">Brightness (0–3)</label>
+                <div class="input-glow-wrap"><input type="number" id="transform-brightness" min="0" max="3" step="0.1" value="1"></div>
+                <label for="transform-contrast">Contrast (0–3)</label>
+                <div class="input-glow-wrap"><input type="number" id="transform-contrast" min="0" max="3" step="0.1" value="1"></div>
+                <label for="transform-saturation">Color saturation (0–3)</label>
+                <div class="input-glow-wrap"><input type="number" id="transform-saturation" min="0" max="3" step="0.1" value="1"></div>
+                <label for="transform-color-dpi">Resolution (DPI)</label>
+                <div class="input-glow-wrap"><input type="number" id="transform-color-dpi" min="36" max="300" step="1" value="150"></div>
+                <span class="help-text">This rasterizes each page. Text will no longer be selectable. Requires the local processing engine.</span>
+              </div>
+              <div class="control-group" id="grp-overlay-help" style="display: none;">
+                <span class="help-text">Upload exactly two PDFs with the same page count: the first is the base, and the second is drawn over it. Requires the local processing engine.</span>
+              </div>
+              <div class="control-group" id="grp-booklet-help" style="display: none;">
+                <span class="help-text">Pages are imposed for duplex booklet printing; blank sides are added to reach a multiple of four. Output uses landscape A4 sheets.</span>
+              </div>
+              <div class="control-group" id="grp-single-page-help" style="display: none;">
+                <span class="help-text">Creates one tall page with source pages stacked vertically. Output dimensions are limited to 14,400 points.</span>
+              </div>
               <div class="control-group" id="grp-bookmarks" style="display: none;">
                 <label for="transform-bookmarks">Bookmark entries (one per line)</label>
                 <div class="input-glow-wrap">
@@ -572,7 +647,7 @@
                 <div class="input-glow-wrap"><input type="text" id="transform-annotation-terms" maxlength="4000" placeholder="e.g. review, confidential"></div>
                 <label for="transform-annotation-note">Note text (for note annotations)</label>
                 <div class="input-glow-wrap"><textarea id="transform-annotation-note" rows="3" maxlength="2000" placeholder="Add a comment to each matching occurrence"></textarea></div>
-                <span class="help-text">Searches selectable PDF text; supports up to 100 terms and 1000 annotations. Requires the local processing engine.</span>
+                <span class="help-text">Searches selectable PDF text; supports up to 100 terms with no annotation-count ceiling. Requires the local processing engine.</span>
               </div>
               <div class="control-group" id="grp-form-fields" style="display: none;">
                 <label for="transform-form-fields">Text field values (JSON object)</label>
@@ -603,6 +678,16 @@
                 <label for="transform-pages-per-file">Pages per output PDF</label>
                 <div class="input-glow-wrap"><input type="number" id="transform-pages-per-file" min="1" step="1" value="10"></div>
                 <span class="help-text">The last PDF may contain fewer pages. Outputs are bundled as a ZIP file.</span>
+              </div>
+              <div class="control-group" id="grp-split-size" style="display: none;">
+                <label for="transform-max-size-mb">Maximum size per PDF (MiB)</label>
+                <div class="input-glow-wrap"><input type="number" id="transform-max-size-mb" min="1" max="20480" step="1" value="10"></div>
+                <span class="help-text">Pages stay together; a single page larger than the limit returns an error.</span>
+              </div>
+              <div class="control-group" id="grp-split-text" style="display: none;">
+                <label for="transform-section-divider">Section divider text</label>
+                <div class="input-glow-wrap"><input type="text" id="transform-section-divider" maxlength="256" placeholder="e.g. Appendix"></div>
+                <span class="help-text">Each page containing this selectable text starts a new section; scanned pages are not OCR-processed.</span>
               </div>
               <div class="control-group" id="grp-content-crop" style="display: none;">
                 <label for="transform-content-margin">Padding around page content (points)</label>
@@ -645,6 +730,8 @@
                     <option value="decrypt">Remove Password Protection</option>
                     <option value="sanitize">Remove Metadata & Active Content</option>
                     <option value="redact">Permanently Redact Text</option>
+                    <option value="regex_redact">Permanently Redact by Regex</option>
+                    <option value="manual_redact">Permanently Redact Page Regions</option>
                     <option value="sign">Digitally Sign with PKCS#12</option>
                   </select>
                 </div>
@@ -676,6 +763,20 @@
                   <textarea id="protect-redact-terms" rows="4" placeholder="Enter terms separated by commas"></textarea>
                 </div>
                 <span class="help-text">Matching text is removed and covered in the PDF. Requires the local processing engine; verify the exported document before sharing.</span>
+              </div>
+              <div class="control-group" id="grp-redact-patterns" style="display: none;">
+                <label for="protect-redact-patterns">Regular expressions (one per line)</label>
+                <div class="input-glow-wrap">
+                  <textarea id="protect-redact-patterns" rows="4" spellcheck="false" placeholder="\\b\\d{3}-\\d{2}-\\d{4}\\b"></textarea>
+                </div>
+                <span class="help-text">Matches selectable text within each line; scanned pages are not OCR-processed. Patterns have time and size limits. Review the exported PDF before sharing.</span>
+              </div>
+              <div class="control-group" id="grp-redact-regions" style="display: none;">
+                <label for="protect-redact-regions">Page regions (JSON)</label>
+                <div class="input-glow-wrap">
+                  <textarea id="protect-redact-regions" rows="4" spellcheck="false" placeholder='[{"page":1,"rect":[72,72,240,96]}]'></textarea>
+                </div>
+                <span class="help-text">Use one-based page numbers and [x0, y0, x1, y1] coordinates in PDF points, from the page’s top-left. Each region is permanently redacted locally.</span>
               </div>
               <p class="help-text">All Protect operations require the local processing engine. Encryption permission flags are advisory, not a substitute for access control.</p>
             </div>

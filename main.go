@@ -173,7 +173,7 @@ func (g *apiServer) limitAPIRequests(next http.Handler) http.Handler {
 			return
 		}
 		if r.ContentLength > maxRequestBytes {
-			writeJSON(w, http.StatusRequestEntityTooLarge, apiError{Detail: "Request exceeds the 80 MiB input limit plus multipart overhead."})
+			writeJSON(w, http.StatusRequestEntityTooLarge, apiError{Detail: "Request exceeds the 20 GiB input limit plus multipart overhead."})
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
@@ -314,7 +314,7 @@ func (g *apiServer) forwardMultipart(w http.ResponseWriter, r *http.Request, wor
 	if err := r.ParseMultipartForm(maxFormMemory); err != nil {
 		var maxBytesError *http.MaxBytesError
 		if errors.As(err, &maxBytesError) {
-			writeJSON(w, http.StatusRequestEntityTooLarge, apiError{Detail: "Request exceeds the 80 MiB input limit plus multipart overhead."})
+			writeJSON(w, http.StatusRequestEntityTooLarge, apiError{Detail: "Request exceeds the 20 GiB input limit plus multipart overhead."})
 			return
 		}
 		writeJSON(w, http.StatusBadRequest, apiError{Detail: "Request must use valid multipart form data."})
@@ -341,7 +341,7 @@ func (g *apiServer) forwardMultipart(w http.ResponseWriter, r *http.Request, wor
 	for _, file := range files {
 		totalSize += file.Size
 		if totalSize > maxInputBytes {
-			writeJSON(w, http.StatusRequestEntityTooLarge, apiError{Detail: "Combined input files exceed the 80 MiB server limit."})
+			writeJSON(w, http.StatusRequestEntityTooLarge, apiError{Detail: "Combined input files exceed the 20 GiB server limit."})
 			return
 		}
 	}

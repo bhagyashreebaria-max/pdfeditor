@@ -84,7 +84,7 @@ function setActiveVerb(verb) {
 }
 
 const transformMode = document.getElementById("transform-mode");
-const backendOnlyModes = ["compress", "grayscale", "to_text", "to_markdown", "to_json", "to_csv", "to_html", "repair", "linearize", "to_images", "to_svg", "split_pages", "split_even_odd", "split_by_count", "extract_tables", "bookmarks", "remove_bookmarks", "annotate", "fill_form", "flatten_forms", "delete_pages", "rotate_pages", "normalize_rotation", "resize_pages", "insert_blank_pages", "extract_images", "remove_images", "extract_attachments", "remove_attachments", "flatten_annotations", "remove_annotations", "remove_blank_pages", "crop_to_content", "split_ranges", "extract_fonts", "extract_links", "add_page_labels", "clear_page_labels", "reverse_pages", "replace_text", "remove_links", "add_attachment", "add_links", "export_annotations"];
+const backendOnlyModes = ["auto_rename", "show_javascript", "compress", "grayscale", "adjust_colors", "overlay", "booklet", "to_single_page", "to_rtf", "to_xml", "to_text", "to_markdown", "to_json", "to_csv", "to_html", "to_docx", "to_xlsx", "to_pptx", "to_odt", "to_ods", "to_odp", "office_to_pdf", "text_to_pdf", "validate_signatures", "repair", "linearize", "to_images", "to_cbz", "from_cbz", "to_svg", "split_pages", "split_even_odd", "split_by_count", "split_by_size", "split_by_text", "extract_tables", "bookmarks", "remove_bookmarks", "annotate", "fill_form", "flatten_forms", "delete_pages", "rotate_pages", "normalize_rotation", "resize_pages", "insert_blank_pages", "extract_images", "remove_images", "extract_attachments", "remove_attachments", "flatten_annotations", "remove_annotations", "remove_blank_pages", "crop_to_content", "split_ranges", "extract_fonts", "extract_links", "add_page_labels", "clear_page_labels", "reverse_pages", "replace_text", "remove_links", "add_attachment", "add_links", "export_annotations"];
 function updateTransformControls() {
   const metadataMode = transformMode.value === "metadata";
   const pageMode = ["extract_pages", "split_pages", "to_images", "to_svg"].includes(transformMode.value);
@@ -94,16 +94,27 @@ function updateTransformControls() {
   const formFillMode = transformMode.value === "fill_form";
   const pageToolsMode = ["delete_pages", "rotate_pages", "normalize_rotation", "resize_pages", "insert_blank_pages"].includes(transformMode.value);
   const labelMode = transformMode.value === "add_page_labels";
+  const cbzMode = ["to_cbz", "from_cbz"].includes(transformMode.value);
+  const documentImport = ["office_to_pdf", "text_to_pdf"].includes(transformMode.value);
   document.getElementById("grp-compress-level").style.display = transformMode.value === "compress" ? "" : "none";
+  document.getElementById("grp-color-adjust").style.display = transformMode.value === "adjust_colors" ? "" : "none";
+  document.getElementById("grp-overlay-help").style.display = transformMode.value === "overlay" ? "" : "none";
+  document.getElementById("grp-booklet-help").style.display = transformMode.value === "booklet" ? "" : "none";
+  document.getElementById("grp-single-page-help").style.display = transformMode.value === "to_single_page" ? "" : "none";
   document.getElementById("grp-metadata-fields").style.display = metadataMode ? "" : "none";
   document.getElementById("grp-page-selection").style.display = pageMode ? "" : "none";
   document.getElementById("grp-raster-options").style.display = rasterMode ? "" : "none";
+  document.getElementById("grp-cbz-file").style.display = transformMode.value === "from_cbz" ? "" : "none";
+  document.getElementById("grp-document-file").style.display = documentImport ? "" : "none";
+  document.getElementById("grp-cbz-dpi").style.display = cbzMode ? "" : "none";
   document.getElementById("grp-bookmarks").style.display = bookmarkMode ? "" : "none";
   document.getElementById("grp-annotations").style.display = annotationMode ? "" : "none";
   document.getElementById("grp-form-fields").style.display = formFillMode ? "" : "none";
   document.getElementById("grp-page-tools").style.display = pageToolsMode ? "" : "none";
   document.getElementById("grp-split-ranges").style.display = transformMode.value === "split_ranges" ? "" : "none";
   document.getElementById("grp-split-count").style.display = transformMode.value === "split_by_count" ? "" : "none";
+  document.getElementById("grp-split-size").style.display = transformMode.value === "split_by_size" ? "" : "none";
+  document.getElementById("grp-split-text").style.display = transformMode.value === "split_by_text" ? "" : "none";
   document.getElementById("grp-content-crop").style.display = transformMode.value === "crop_to_content" ? "" : "none";
   document.getElementById("grp-page-labels").style.display = labelMode ? "" : "none";
   document.getElementById("grp-replace-text").style.display = transformMode.value === "replace_text" ? "" : "none";
@@ -116,6 +127,8 @@ updateTransformControls();
 const protectMode = document.getElementById("protect-mode");
 function updateProtectControls() {
   const redactMode = protectMode.value === "redact";
+  const regexRedactMode = protectMode.value === "regex_redact";
+  const manualRedactMode = protectMode.value === "manual_redact";
   const passwordMode = ["encrypt", "decrypt", "sign"].includes(protectMode.value);
   const encryptMode = protectMode.value === "encrypt";
   const signMode = protectMode.value === "sign";
@@ -123,6 +136,8 @@ function updateProtectControls() {
   document.getElementById("grp-encryption-permissions").style.display = encryptMode ? "" : "none";
   document.getElementById("grp-sign-certificate").style.display = signMode ? "" : "none";
   document.getElementById("grp-redact-terms").style.display = redactMode ? "" : "none";
+  document.getElementById("grp-redact-patterns").style.display = regexRedactMode ? "" : "none";
+  document.getElementById("grp-redact-regions").style.display = manualRedactMode ? "" : "none";
   document.getElementById("protect-password").placeholder = signMode ? "Certificate password (if required)" : "Enter document password...";
   document.getElementById("protect-password-help").textContent = signMode
     ? "Password used to unlock the PKCS#12 certificate."
@@ -360,8 +375,29 @@ document.getElementById("chip-insert-blank").addEventListener("click", () => {
 
 // Primary Execution Handler
 btnExecute.addEventListener("click", async () => {
-  if (state.files.length === 0) {
+  const cbzImport = state.activeVerb === "transform" && transformMode.value === "from_cbz";
+  const cbzArchive = document.getElementById("transform-cbz-file").files[0];
+  const documentImport = state.activeVerb === "transform" && ["office_to_pdf", "text_to_pdf"].includes(transformMode.value);
+  const documentFiles = document.getElementById("transform-document-files").files;
+  const batchEnabled = state.activeVerb === "transform" && document.getElementById("transform-batch-enabled").checked;
+  if (state.files.length === 0 && !(cbzImport && cbzArchive) && !(documentImport && documentFiles.length)) {
     execMsg.textContent = "Please select or drop documents first.";
+    execMsg.className = "exec-status error";
+    return;
+  }
+  if (cbzImport && !cbzArchive) {
+    execMsg.textContent = "Select a CBZ archive to convert.";
+    execMsg.className = "exec-status error";
+    return;
+  }
+  if (documentImport && !documentFiles.length) {
+    execMsg.textContent = "Select a document file to convert.";
+    execMsg.className = "exec-status error";
+    return;
+  }
+  if (state.activeVerb === "transform" && transformMode.value === "overlay"
+    && (state.files.length !== 2 || state.files.some((file) => file.isImage))) {
+    execMsg.textContent = "Overlay needs exactly two PDF files.";
     execMsg.className = "exec-status error";
     return;
   }
@@ -381,8 +417,19 @@ btnExecute.addEventListener("click", async () => {
     if (state.activeVerb === "pipeline" && !state.hasBackend) {
       throw new Error("Pipeline execution requires the local processing engine. Start the desktop app or connect to its backend.");
     }
+    if (state.activeVerb === "compose" && document.getElementById("compose-qr-text").value.trim()) {
+      if (!state.hasBackend) {
+        throw new Error("QR code stamping requires the local processing engine. Start the desktop app or connect to its backend.");
+      }
+      if (document.getElementById("compose-image-stamp").files[0]) {
+        throw new Error("Choose either an image stamp or a QR code stamp.");
+      }
+    }
     if (state.activeVerb === "transform" && backendOnlyModes.includes(transformMode.value) && !state.hasBackend) {
       throw new Error(`${transformMode.options[transformMode.selectedIndex].text} requires the local processing engine. Start the desktop app or connect to its backend.`);
+    }
+    if (batchEnabled && !state.hasBackend) {
+      throw new Error("Batch processing requires the local processing engine. Start the desktop app or connect to its backend.");
     }
     // 1. If backend exists, we can route heavy multi-GB jobs to backend
     if (state.hasBackend) {
@@ -394,7 +441,7 @@ btnExecute.addEventListener("click", async () => {
   } catch (err) {
     console.error("Execution error:", err);
     // Fallback to client-side engine if backend fails
-    if (state.hasBackend && state.activeVerb !== "protect"
+    if (state.hasBackend && state.activeVerb !== "protect" && !batchEnabled
       && !(state.activeVerb === "transform" && backendOnlyModes.includes(transformMode.value))) {
       console.log("Backend failed, attempting fallback to client-side engine...");
       try {
@@ -872,7 +919,18 @@ async function executeClientSide(startTime) {
  */
 async function executeViaBackend(startTime) {
   const formData = new FormData();
-  state.files.forEach((f) => formData.append("files", f.file));
+  const cbzImport = state.activeVerb === "transform" && transformMode.value === "from_cbz";
+  const documentImport = state.activeVerb === "transform" && ["office_to_pdf", "text_to_pdf"].includes(transformMode.value);
+  const batchEnabled = state.activeVerb === "transform" && document.getElementById("transform-batch-enabled").checked;
+  if (cbzImport) {
+    formData.append("files", document.getElementById("transform-cbz-file").files[0]);
+  } else if (documentImport) {
+    const selectedFiles = document.getElementById("transform-document-files").files;
+    const fileCount = batchEnabled ? selectedFiles.length : Math.min(selectedFiles.length, 1);
+    for (let index = 0; index < fileCount; index += 1) formData.append("files", selectedFiles[index]);
+  } else {
+    state.files.forEach((f) => formData.append("files", f.file));
+  }
 
   let endpoint = "/api/v1/compose";
   if (state.activeVerb === "pipeline") {
@@ -933,6 +991,12 @@ async function executeViaBackend(startTime) {
           anchor: document.getElementById("compose-image-stamp-anchor").value,
           width_percent: Number(document.getElementById("compose-image-stamp-width").value || 20),
         } : undefined,
+      qr_stamp: document.getElementById("compose-qr-text").value.trim()
+        ? {
+          text: document.getElementById("compose-qr-text").value,
+          anchor: document.getElementById("compose-qr-anchor").value,
+          width_percent: Number(document.getElementById("compose-qr-width").value || 18),
+        } : undefined,
       page_background: document.getElementById("compose-page-background-enabled").checked
         ? { color: document.getElementById("compose-page-background").value } : undefined,
       page_border: document.getElementById("compose-page-border-enabled").checked
@@ -953,7 +1017,7 @@ async function executeViaBackend(startTime) {
     if (imageStampFile) formData.append("stamp_image", imageStampFile);
     formData.append("plan", JSON.stringify(plan));
   } else if (state.activeVerb === "transform") {
-    endpoint = "/api/v1/transform";
+    endpoint = batchEnabled ? "/api/v1/batch" : "/api/v1/transform";
     const mode = transformMode.value;
     const level = document.getElementById("compress-level").value;
     const options = { mode, level };
@@ -962,6 +1026,12 @@ async function executeViaBackend(startTime) {
         const value = document.getElementById(`metadata-${key}`).value.trim();
         if (value) options[key] = value;
       }
+      if (mode === "adjust_colors") {
+        options.brightness = Number(document.getElementById("transform-brightness").value);
+        options.contrast = Number(document.getElementById("transform-contrast").value);
+        options.saturation = Number(document.getElementById("transform-saturation").value);
+        options.dpi = Number(document.getElementById("transform-color-dpi").value);
+      }
     }
     if (mode === "extract_pages" || mode === "to_images" || mode === "to_svg") {
       options.page_selection = document.getElementById("transform-page-selection").value.trim();
@@ -969,6 +1039,12 @@ async function executeViaBackend(startTime) {
     if (mode === "to_images" || mode === "grayscale") {
       options.dpi = Number(document.getElementById("transform-dpi").value || 150);
       if (mode === "to_images") options.image_format = document.getElementById("transform-image-format").value;
+    }
+    if (mode === "to_cbz" || mode === "from_cbz") {
+      options.dpi = Number(document.getElementById("transform-cbz-dpi").value || 150);
+      if (!Number.isInteger(options.dpi) || options.dpi < 36 || options.dpi > 300) {
+        throw new Error("Comic archive resolution must be a whole number between 36 and 300 DPI.");
+      }
     }
     if (mode === "bookmarks") {
       const rows = document.getElementById("transform-bookmarks").value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -1026,6 +1102,16 @@ async function executeViaBackend(startTime) {
         throw new Error("Pages per output PDF must be a positive whole number.");
       }
     }
+    if (mode === "split_by_size") {
+      options.max_size_mb = Number(document.getElementById("transform-max-size-mb").value);
+      if (!Number.isInteger(options.max_size_mb) || options.max_size_mb < 1) {
+        throw new Error("Maximum output size must be a positive whole number of MiB.");
+      }
+    }
+    if (mode === "split_by_text") {
+      options.marker_text = document.getElementById("transform-section-divider").value.trim();
+      if (!options.marker_text) throw new Error("Enter selectable text that marks each new section.");
+    }
     if (mode === "crop_to_content") {
       options.margin = Number(document.getElementById("transform-content-margin").value || 0);
     }
@@ -1057,7 +1143,11 @@ async function executeViaBackend(startTime) {
         throw new Error("Enter at least one link definition.");
       }
     }
-    formData.append("options", JSON.stringify(options));
+    if (batchEnabled) {
+      formData.append("recipe", JSON.stringify([{ verb: "transform", options }]));
+    } else {
+      formData.append("options", JSON.stringify(options));
+    }
   } else if (state.activeVerb === "protect") {
     endpoint = "/api/v1/protect";
     const mode = protectMode.value;
@@ -1074,6 +1164,22 @@ async function executeViaBackend(startTime) {
         .split(",").map((term) => term.trim()).filter(Boolean);
       if (!terms.length) throw new Error("Enter at least one term to redact.");
       options.redact_terms = terms;
+    }
+    if (mode === "regex_redact") {
+      const patterns = document.getElementById("protect-redact-patterns").value
+        .split(/\r?\n/).map((pattern) => pattern.trim()).filter(Boolean);
+      if (!patterns.length) throw new Error("Enter at least one regular expression to redact.");
+      options.regex_patterns = patterns;
+    }
+    if (mode === "manual_redact") {
+      try {
+        options.redactions = JSON.parse(document.getElementById("protect-redact-regions").value);
+      } catch {
+        throw new Error("Enter page regions as a valid JSON array.");
+      }
+      if (!Array.isArray(options.redactions) || !options.redactions.length) {
+        throw new Error("Enter at least one page region to redact.");
+      }
     }
     if (mode === "sign") {
       const certificate = document.getElementById("protect-certificate").files[0];
@@ -1117,9 +1223,14 @@ async function executeViaBackend(startTime) {
       "text/csv": "csv",
       "text/plain": "txt",
       "text/html": "html",
+      "application/xml": "xml",
+      "text/xml": "xml",
+      "application/rtf": "rtf",
     };
     const extension = extensions[mediaType] || "pdf";
-    a.download = `prism_output.${extension}`;
+    const contentDisposition = resp.headers.get("content-disposition") || "";
+    const serverFilename = contentDisposition.match(/filename="([^"]+)"/i);
+    a.download = serverFilename ? serverFilename[1] : `prism_output.${extension}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
